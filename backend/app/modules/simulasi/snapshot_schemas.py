@@ -317,6 +317,11 @@ class SnapshotImportResult(BaseModel):
     error_count: int
     errors: list[SnapshotImportError] = Field(description="Paling banyak 500 kesalahan pertama")
     snapshot: SnapshotSummary | None = Field(description="Snapshot baru bila applied")
+    dss_review_id: int | None = Field(
+        None,
+        description="Review DSS kondisi saat ini yang dimulai untuk snapshot baru "
+        "(GET /baseline-dss); kosong bila tidak dibuat",
+    )
 
 
 class BaselineSnapshotData(SnapshotSummary):

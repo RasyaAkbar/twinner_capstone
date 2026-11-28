@@ -212,6 +212,10 @@ Skenario *what-if* dibuat dari satu dari delapan situasi keputusan dan dikaitkan
 
 Setiap `run_and_save` memulai sweep DSS di latar belakang: situasi skenario diulang untuk setiap nilai keputusannya (misalnya setiap calon mentor untuk New Member, setiap pengganti untuk Member Absence), dinilai pada empat kriteria, lalu diberi alasan. Statusnya dan kandidat menurut peringkat dibaca lewat `GET /api/v1/dss/scenarios/{id}/sweep`, rinciannya lewat `GET .../sweep/candidates/{candidate_id}`, dan `POST .../sweep` menjalankannya ulang. Lever per situasi, kriteria, bobot, dan asumsinya: [docs/DSS_SWEEP.md](docs/DSS_SWEEP.md).
 
+### Rekomendasi kondisi saat ini (DSS)
+
+Setiap impor baseline snapshot memulai review DSS di latar belakang, tanpa skenario: baseline disimulasikan, masalahnya didiagnosis (proyek terlambat dari target, anggota berbeban berlebih), lalu setiap masalah diberi kandidat pengalihan task yang dinilai pada empat kriteria yang sama dan diberi alasan, beserta penambahan hari yang dibutuhkan proyek yang terlambat. Hasilnya dibaca lewat `GET /api/v1/baseline-dss`, rincian kandidat lewat `GET .../candidates/{candidate_id}`, dan `POST /api/v1/baseline-dss` menjalankannya ulang. Detail: [docs/DSS_BASELINE.md](docs/DSS_BASELINE.md).
+
 Referensi teknis: [Vite](https://vite.dev/guide/), [router modular FastAPI](https://fastapi.tiangolo.com/tutorial/bigger-applications/), [SQLAlchemy PostgreSQL](https://docs.sqlalchemy.org/en/20/dialects/postgresql.html).
 
 ## Login dan sesi pengguna

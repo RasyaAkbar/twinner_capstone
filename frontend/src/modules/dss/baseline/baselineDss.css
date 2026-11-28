@@ -1,0 +1,114 @@
+/* Rekomendasi › Kondisi saat ini (DSS baseline). Prefix bd- supaya tidak bertabrakan. */
+
+.bd-subtitle { margin-top: var(--space-2); font: var(--text-body-sm); color: var(--color-body); max-width: 72ch; }
+.bd-body { display: grid; gap: var(--space-6); padding: var(--space-7); min-width: 0; }
+.bd-review { display: grid; gap: var(--space-6); min-width: 0; }
+.bd-muted { font: var(--text-body-sm); color: var(--color-muted); }
+.bd-footnote { margin-top: calc(var(--space-2) * -1); }
+
+.bd-link { font: var(--text-label); color: var(--color-primary); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.bd-link:hover { color: var(--color-primary-hover); }
+.bd-link:focus-visible, .bd-row-link:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: 2px; }
+
+/* Ringkasan review */
+.bd-meta { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-8); margin: 0; }
+.bd-meta div { display: grid; gap: var(--space-1); }
+.bd-meta dt { font: var(--text-caption); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--color-muted); }
+.bd-meta dd { margin: 0; font: var(--text-label); color: var(--color-heading); }
+
+.bd-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--space-4); }
+/* Warna jenis metrik ditandai titik kecil di depan labelnya. */
+.bd-metric { padding: var(--space-5); border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface); }
+.bd-metric span { display: inline-flex; align-items: center; gap: var(--space-3); font: var(--text-body-sm); color: var(--color-muted); }
+.bd-metric span::before { content: ''; width: 8px; height: 8px; flex: none; border-radius: var(--radius-pill); background: var(--bd-accent, var(--color-muted)); }
+.bd-metric strong { display: block; margin-top: var(--space-3); font: var(--text-h2); color: var(--color-heading); font-variant-numeric: tabular-nums; }
+.bd-metric--danger { --bd-accent: var(--color-danger); }
+.bd-metric--warning { --bd-accent: var(--color-warning); }
+.bd-metric--success { --bd-accent: var(--color-success); }
+
+.bd-progress { display: grid; gap: var(--space-3); padding: var(--space-5); border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-bg); }
+.bd-progress-text { display: flex; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; font: var(--text-label); color: var(--color-heading); }
+.bd-progress-track { height: 6px; border-radius: var(--radius-pill); background: var(--color-border); overflow: hidden; }
+.bd-progress-track span { display: block; height: 100%; background: var(--color-primary); border-radius: inherit; transition: width .3s ease; }
+
+.bd-empty--success .empty-icon { background: #e5f2e9; color: var(--color-success); }
+
+/* Masalah */
+.bd-problems { display: grid; gap: var(--space-6); }
+.bd-problem { display: grid; gap: var(--space-5); padding: var(--space-6); border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface); min-width: 0; }
+.bd-problem-head h3 { margin: var(--space-3) 0 var(--space-2); font: var(--text-h3); color: var(--color-heading); }
+.bd-problem-head p { font: var(--text-body); color: var(--color-body); max-width: 80ch; }
+
+.bd-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--space-4); margin: 0; padding: var(--space-4) var(--space-5); background: var(--color-bg); border-radius: var(--radius-control); }
+.bd-facts div { display: grid; gap: var(--space-1); min-width: 0; }
+.bd-facts dt { font: var(--text-caption); color: var(--color-muted); }
+.bd-facts dd { margin: 0; font: var(--text-label); color: var(--color-heading); overflow-wrap: anywhere; }
+
+/* Rekomendasi utama */
+.bd-reco { display: grid; gap: var(--space-3); padding: var(--space-5); border: 1px solid #b9ddc8; border-radius: var(--radius-control); background: #f4faf6; }
+.bd-reco--none { border-color: var(--color-border); background: var(--color-bg); }
+.bd-reco-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3) var(--space-4); }
+.bd-reco-head strong { font: var(--text-title); color: var(--color-heading); }
+.bd-reco-tag { font: var(--text-caption); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--color-success); }
+.bd-reco--none .bd-reco-tag { color: var(--color-muted); }
+.bd-reco-score { margin-left: auto; font: var(--text-data); color: var(--color-body); }
+.bd-reco p { font: var(--text-body); color: var(--color-body); max-width: 90ch; }
+
+/* Alasan: satu gagasan per baris */
+.bd-reco .bd-link { justify-self: start; }
+.bd-reason { display: grid; gap: var(--space-1); margin: 0; padding-left: var(--space-6); font: var(--text-body-sm); color: var(--color-body); max-width: 90ch; }
+.bd-reason li::marker { color: var(--color-muted); }
+.bd-reason li:first-child { font: var(--text-body); color: var(--color-heading); font-weight: 600; }
+.bd-reason .bd-reason--warn { color: var(--color-primary-hover); font-weight: 600; }
+.bd-reason-text { font: var(--text-body); color: var(--color-body); max-width: 90ch; }
+
+/* Tabel kandidat */
+.bd-table-wrap { overflow-x: auto; min-width: 0; border: 1px solid var(--color-border); border-radius: var(--radius-control); }
+.bd-table, .bd-kpi-table { min-width: 760px; }
+.bd-kpi-table { min-width: 560px; }
+.bd-table th:first-child, .bd-table td:first-child,
+.bd-kpi-table th:first-child, .bd-kpi-table td:first-child { padding-left: var(--space-5); }
+.bd-table th:last-child, .bd-table td:last-child,
+.bd-kpi-table th:last-child, .bd-kpi-table td:last-child { padding-right: var(--space-5); }
+.bd-table td.num, .bd-kpi-table td.num { font: var(--text-data); color: var(--color-heading); font-variant-numeric: tabular-nums; }
+.bd-caption { caption-side: top; text-align: left; padding: var(--space-4) var(--space-5); font: var(--text-label); color: var(--color-heading); border-bottom: 1px solid var(--color-border); }
+.bd-cell-action { min-width: 260px; }
+.bd-row-link { font: var(--text-body); color: var(--color-heading); background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+.bd-row-link:hover { color: var(--color-primary); text-decoration: underline; }
+.bd-row--best td { background: #f4faf6; }
+.bd-row--current .bd-row-link { color: var(--color-body); font-style: italic; }
+.bd-more { display: block; margin: var(--space-4) var(--space-5); }
+
+.bd-score { display: inline-flex; align-items: center; gap: var(--space-3); white-space: nowrap; }
+.bd-score-track { width: 72px; height: 6px; border-radius: var(--radius-pill); background: var(--color-border); overflow: hidden; }
+.bd-score-track span { display: block; height: 100%; background: var(--color-heading); border-radius: inherit; }
+.bd-score-value { font: var(--text-data); color: var(--color-heading); min-width: 3.5ch; text-align: right; }
+
+.bd-outcome { display: inline-block; padding: var(--space-2) var(--space-3); border-radius: 6px; font: var(--text-body-sm); font-weight: 500; white-space: nowrap; }
+.bd-outcome--success { background: #e5f2e9; color: #24633f; }
+.bd-outcome--warning { background: #fbefd9; color: #73510b; }
+.bd-outcome--danger { background: var(--color-primary-light); color: var(--color-primary-hover); }
+.bd-outcome--neutral { background: var(--color-bg); color: var(--color-body); }
+
+.bd-others summary { cursor: pointer; font: var(--text-label); color: var(--color-body); }
+.bd-others ul { margin: var(--space-3) 0 0; padding-left: var(--space-6); display: grid; gap: var(--space-2); font: var(--text-body-sm); color: var(--color-body); }
+
+/* Rincian kandidat (modal) */
+.bd-detail { display: grid; gap: var(--space-7); }
+.bd-detail h4 { margin: 0 0 var(--space-4); font: var(--text-title); color: var(--color-heading); }
+.bd-detail-score { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-4); font: var(--text-label); color: var(--color-heading); }
+.bd-detail-reason { margin-top: var(--space-4); font: var(--text-body); color: var(--color-body); }
+.bd-actions { margin: 0; padding-left: var(--space-6); font: var(--text-body); color: var(--color-body); }
+.bd-criteria { display: grid; gap: var(--space-4); margin: 0; }
+.bd-criteria div { display: grid; grid-template-columns: minmax(180px, 240px) 1fr; gap: var(--space-5); align-items: start; padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-border); }
+.bd-criteria div:last-child { border-bottom: 0; padding-bottom: 0; }
+.bd-criteria dt { font: var(--text-label); color: var(--color-heading); }
+.bd-criteria dt small { display: block; margin-top: var(--space-1); font: var(--text-caption); color: var(--color-muted); }
+.bd-criteria dd { margin: 0; display: grid; gap: var(--space-2); }
+
+@media (max-width: 720px) {
+  .bd-body { padding: var(--space-5); }
+  .bd-problem { padding: var(--space-5); }
+  .bd-reco-score { margin-left: 0; }
+  .bd-criteria div { grid-template-columns: 1fr; gap: var(--space-2); }
+}

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ModulePlaceholder } from '../../shared/components/ModulePlaceholder';
+import { BaselineDssPanel } from './baseline/BaselineDssPanel';
 
 const MODES = {
   global: {
@@ -30,7 +31,9 @@ export function DssPage() {
           </button>
         ))}
       </div>
-      <ModulePlaceholder title={selected.title} description={selected.description} areas={selected.areas} />
+      {mode === 'global'
+        ? <BaselineDssPanel />
+        : <ModulePlaceholder title={selected.title} description={selected.description} areas={selected.areas} />}
     </>
   );
 }

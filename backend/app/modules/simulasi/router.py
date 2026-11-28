@@ -7,6 +7,8 @@ from app.db.session import get_db
 from app.modules.auth.dependencies import require_permission
 from app.modules.auth.models import AppUser
 from app.modules.auth.permissions import Perm
+from app.modules.dss.baseline import service as dss_baseline
+from app.modules.dss.baseline.job import ReviewScheduler, get_review_scheduler
 from app.modules.simulasi import snapshot_service as service
 from app.modules.simulasi.scenario_router import router as scenario_router
 from app.modules.simulasi.simulation_router import router as simulation_router
@@ -38,12 +40,23 @@ def _not_found(exc: service.SnapshotNotFoundError) -> HTTPException:
     "dry_run)",
 )
 def import_baseline_snapshot(
-    db: Db, user: Importer, payload: SnapshotImportRequest
+    db: Db,
+    user: Importer,
+    payload: SnapshotImportRequest,
+    scheduler: Annotated[ReviewScheduler, Depends(get_review_scheduler)],
 ) -> SnapshotImportResult:
     """Kesebelas berkas diperiksa lebih dulu. Bila ada satu kesalahan, tidak ada yang disimpan
     dan `errors` berisi kesalahan per berkas dan baris. Impor yang berhasil selalu membuat
-    snapshot baru yang menjadi snapshot terbaru; snapshot lama tidak diubah."""
-    return service.import_snapshot(db, payload, imported_by=user.username)
+    snapshot baru yang menjadi snapshot terbaru; snapshot lama tidak diubah.
+
+    Setelah impor yang disimpan, review DSS kondisi saat ini dimulai di latar belakang
+    (`dss_review_id`); hasilnya di `GET /baseline-dss`."""
+    result = service.import_snapshot(db, payload, imported_by=user.username)
+    if result.applied and result.snapshot is not None:
+        result.dss_review_id = dss_baseline.start_after_import(
+            db, scheduler, result.snapshot.snapshot_id, user.username
+        )
+    return result
 
 
 @router.get(

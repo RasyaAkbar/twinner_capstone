@@ -45,6 +45,11 @@ class Settings(BaseSettings):
     dss_weight_available_capacity: float = Field(default=0.25, ge=0)
     dss_weight_current_work: float = Field(default=0.25, ge=0)
     dss_weight_kpi_effect: float = Field(default=0.25, ge=0)
+    # DSS kondisi saat ini (dss.baseline): masalah baseline yang diberi kandidat per review,
+    # dan replikasi Monte Carlo untuk kandidat teratas setiap masalah (0 = tanpa replikasi).
+    # Batas kandidat per masalah, job, dan bobot memakai pengaturan DSS di atas.
+    dss_baseline_max_problems: int = Field(default=10, ge=1, le=100)
+    dss_baseline_replications: int = Field(default=0, ge=0, le=5000)
 
     @model_validator(mode="after")
     def check_jwt_secret(self) -> "Settings":
