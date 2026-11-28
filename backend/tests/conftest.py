@@ -27,6 +27,7 @@ from app.modules.auth import security
 from app.modules.auth.models import AppUser
 from app.modules.auth.permissions import ROLES
 from app.modules.auth.rbac_models import UserAppRole
+from app.modules.dss.baseline.job import NoReviewScheduler, get_review_scheduler
 from app.modules.dss.sweep_job import NoScheduler, get_sweep_scheduler
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -93,6 +94,7 @@ def client(session_factory):
 
     app.dependency_overrides[get_db] = override
     app.dependency_overrides[get_sweep_scheduler] = NoScheduler
+    app.dependency_overrides[get_review_scheduler] = NoReviewScheduler
     with TestClient(app) as test_client:
         test_client.headers["Authorization"] = f"Bearer {token}"
         yield test_client
