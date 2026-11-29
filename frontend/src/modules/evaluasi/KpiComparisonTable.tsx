@@ -24,11 +24,9 @@ export function KpiComparisonTable({ result }: { result: ScenarioComparison }) {
   evaluations.forEach(e => e.kpis.forEach(k => definitions.set(k.key, k)));
   const known = new Set(groups.flatMap(g => g.keys));
   const sections = [...groups, { label: 'Indikator lainnya', keys: [...definitions.keys()].filter(k => !known.has(k)) }];
-  const mixedBasis = new Set(evaluations.map(e => e.replication !== null)).size > 1;
   return <div className="eval-kpi">
     <h2>Perbandingan KPI</h2>
     <p>Nilai dan status setiap skenario dibandingkan dengan kondisi awalnya.</p>
-    {mixedBasis && <p className="eval-warning">Nilai utama mencampur hasil deterministik dan Monte Carlo. Interpretasikan perbandingan dengan hati-hati.</p>}
     <div className="eval-run-key" aria-label="Daftar skenario">
       {evaluations.map((e,i) => <div className="eval-run-key-item" key={e.run_id}><span className="eval-run-code">S{i+1}</span><div><strong>{result.ranking.find(r => r.run_id === e.run_id)?.scenario_name ?? `Run #${e.run_id}`}</strong><small>Run #{e.run_id} · {e.replication ? `Monte Carlo (${e.replication.runs}) · Seed ${e.replication.seed}` : 'Deterministik'}</small></div></div>)}
     </div>

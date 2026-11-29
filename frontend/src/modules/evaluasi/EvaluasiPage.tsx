@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react';
 import { listScenarios } from '../simulasi/api';
 import {
@@ -16,6 +15,7 @@ import {
 } from './evaluationApi';
 import type { ScenarioComparison } from './evaluationTypes';
 import { KpiComparisonTable } from './KpiComparisonTable';
+import { ScenarioRanking } from './ScenarioRanking';
 import './evaluasi.css';
 
 type Entry = {
@@ -414,7 +414,7 @@ export function EvaluasiPage() {
           </>
         )}
 
-        {mixed && (
+        {mixed && !result && (
           <p className="eval-warning">
             Konfigurasi Monte Carlo berbeda. Nilai KPI
             mungkin tidak sebanding langsung.
@@ -441,29 +441,62 @@ export function EvaluasiPage() {
       {/* Evaluation result */}
       {result && (
         <section
-          className="module-panel eval-panel"
+          className="module-panel eval-panel eval-result"
           aria-live="polite"
         >
-          <h2>Evaluasi berhasil</h2>
+          <div className="eval-result-header">
+            <h2>Hasil Evaluasi</h2>
 
-          <p>
-            {result.evaluations.length} hasil simulasi
-            {' · '}
-            {result.comparable
-              ? 'Baseline dan tanggal mulai kompatibel'
-              : 'Baseline atau tanggal mulai berbeda'}
-          </p>
+            <div className="eval-result-meta">
+              <span>{result.evaluations.length} skenario</span>
+              <span>{sourceLabel(anchor?.data_source)}</span>
+              <span>Snapshot #{anchor?.snapshot_id}</span>
+              <span>
+                Mulai {dateLabel(anchor?.latest_run?.start_date)}
+              </span>
+            </div>
 
-          {result.warnings.map((w, i) => (
-            <p className="eval-warning" key={i}>
-              {w.startsWith(
+            <span
+              className={`eval-compatibility ${
+                result.comparable
+                  ? 'eval-compatible'
+                  : 'eval-incompatible'
+              }`}
+            >
+              {result.comparable
+                ? 'Baseline dan tanggal mulai kompatibel'
+                : 'Baseline atau tanggal mulai berbeda'}
+            </span>
+          </div>
+
+          {mixed && (
+            <p className="eval-warning">
+              Konfigurasi Monte Carlo berbeda antar skenario.
+              Interpretasikan hasil perbandingan dengan hati-hati.
+            </p>
+          )}
+
+          {result.warnings
+            .filter(w => !(
+              mixed &&
+              w.startsWith('Sebagian simulasi memakai replikasi')
+            ))
+            .filter(w => !(
+              result.comparable &&
+              result.ranking.some(
+                r => r.run_id === result.best_run_id,
+              ) &&
+              w.startsWith(
                 'Tidak ada skenario terpilih yang secara keseluruhan lebih baik',
               )
-                ? 'Tidak ada skenario yang secara keseluruhan lebih baik dari kondisi awal berdasarkan KPI yang dievaluasi.'
-                : w}
-            </p>
-          ))}
+            ))
+            .map((w, i) => (
+              <p className="eval-warning" key={i}>
+                {w}
+              </p>
+            ))}
 
+          <ScenarioRanking result={result} />
           <KpiComparisonTable result={result} />
         </section>
       )}
