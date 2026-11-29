@@ -31,8 +31,8 @@ describe('can', () => {
 
 describe('menu per peran (FR-12)', () => {
   it('Kaur/Asman dan System Analyst melihat semua halaman', () => {
-    expect(menu(ROLE.kaur_asman)).toEqual(['Data', 'Digital Twin', 'Simulasi', 'Evaluasi', 'Rekomendasi']);
-    expect(menu(ROLE.system_analyst)).toEqual(['Data', 'Digital Twin', 'Simulasi', 'Evaluasi', 'Rekomendasi']);
+    expect(menu(ROLE.kaur_asman)).toEqual(['Data', 'Digital Twin', 'Simulasi', 'Evaluasi', 'Rekomendasi', 'Laporan']);
+    expect(menu(ROLE.system_analyst)).toEqual(['Data', 'Digital Twin', 'Simulasi', 'Evaluasi', 'Rekomendasi', 'Laporan']);
   });
 
   it('anggota tim dan admin data hanya melihat Data', () => {
@@ -46,7 +46,7 @@ describe('menu per peran (FR-12)', () => {
   });
 
   it('dua peran digabung', () => {
-    expect(menu([...ROLE.admin_data, ...ROLE.system_analyst])).toEqual(['Data', 'Digital Twin', 'Simulasi', 'Evaluasi', 'Rekomendasi']);
+    expect(menu([...ROLE.admin_data, ...ROLE.system_analyst])).toEqual(['Data', 'Digital Twin', 'Simulasi', 'Evaluasi', 'Rekomendasi', 'Laporan']);
   });
 });
 

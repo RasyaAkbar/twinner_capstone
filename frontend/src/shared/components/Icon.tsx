@@ -2,7 +2,7 @@
    supaya warnanya ikut currentColor. */
 export type IconName =
   | 'layout-dashboard' | 'list-checks' | 'sliders-horizontal' | 'chart-column'
-  | 'folder-open-dot' | 'calendar-days' | 'chevron-down' | 'user';
+  | 'file-text' | 'folder-open-dot' | 'calendar-days' | 'chevron-down' | 'user';
 
 type Props = { name: IconName; size?: 'sm' | 'lg' };
 

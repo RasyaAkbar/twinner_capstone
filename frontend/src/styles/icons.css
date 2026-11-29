@@ -12,3 +12,5 @@
 .icon-calendar-days { --icon-image: url('../assets/icons/calendar-days.svg'); }
 .icon-chevron-down { --icon-image: url('../assets/icons/chevron-down.svg'); }
 .icon-user { --icon-image: url('../assets/icons/user.svg'); }
+
+.icon-file-text { --icon-image: url('../assets/icons/file-text.svg'); }
