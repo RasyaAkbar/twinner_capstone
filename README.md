@@ -32,7 +32,7 @@ backend/
   tests/
 docs/
   BRANCH_WORKFLOW.md
-compose.yaml               # PostgreSQL untuk development lokal
+compose.yaml               # Seluruh aplikasi untuk development lokal (atau hanya db)
 ```
 
 ## Menjalankan lokal (PowerShell)
@@ -176,7 +176,17 @@ $env:TEST_DATABASE_URL = "postgresql+psycopg://puti:puti_local@localhost:5432/di
 
 ## Build frontend
 
-`npm run build` menghasilkan `frontend/dist`. Hosting frontend perlu fallback ke `index.html` untuk deep link React Router. Proxy Vite hanya untuk development; saat deployment arahkan `/api` ke FastAPI melalui reverse proxy, atau set `VITE_API_BASE_URL` saat build dan sesuaikan `CORS_ORIGINS`. Compose saat ini hanya untuk database lokal.
+`npm run build` menghasilkan `frontend/dist`. Hosting frontend perlu fallback ke `index.html` untuk deep link React Router. Proxy Vite hanya untuk development; saat deployment arahkan `/api` ke FastAPI melalui reverse proxy, atau set `VITE_API_BASE_URL` saat build dan sesuaikan `CORS_ORIGINS`.
+
+### Seluruh aplikasi dengan Docker (lokal)
+
+```powershell
+docker compose up -d --build   # db, migrasi, API, frontend; buka http://localhost:8080
+docker compose exec api python -m app.modules.auth.create_user --username admin --full-name "Admin"
+docker compose down            # berhenti; data tetap di volume postgres_data
+```
+
+Swagger di http://localhost:8000/docs. Port bisa diganti lewat `.env` (`WEB_PORT`, `API_PORT`, `POSTGRES_PORT`), misalnya bila PostgreSQL lain sudah memakai 5432.
 
 ### Image produksi (Docker)
 
@@ -197,6 +207,14 @@ Skenario *what-if* dibuat dari satu dari delapan situasi keputusan dan dikaitkan
 ### Simulasi what-if
 
 `POST /api/v1/simulasi/scenarios/{id}/run` menjalankan baseline dan skenario hari kerja demi hari kerja (aturan situasi, kalender kapasitas per anggota, penjadwalan dengan propagasi dependency), lalu mengembalikan KPI, selisih, dan statusnya beserta proyek, task, dan beban anggota yang terdampak. `mode` `run_only` hanya mengembalikan hasil; `run_and_save` menyimpan skenario lalu hasilnya, yang dibuka lagi lewat `GET .../result` dan drill-down per proyek atau anggota. `replication: {}` menambahkan median dan rentang dari 500 replikasi Monte Carlo. Asumsi model dan rumusnya: [docs/SIMULATION_ENGINE.md](docs/SIMULATION_ENGINE.md).
+
+### Rekomendasi per skenario (DSS)
+
+Setiap `run_and_save` memulai sweep DSS di latar belakang: situasi skenario diulang untuk setiap nilai keputusannya (misalnya setiap calon mentor untuk New Member, setiap pengganti untuk Member Absence), dinilai pada empat kriteria, lalu diberi alasan. Statusnya dan kandidat menurut peringkat dibaca lewat `GET /api/v1/dss/scenarios/{id}/sweep`, rinciannya lewat `GET .../sweep/candidates/{candidate_id}`, dan `POST .../sweep` menjalankannya ulang. Lever per situasi, kriteria, bobot, dan asumsinya: [docs/DSS_SWEEP.md](docs/DSS_SWEEP.md).
+
+### Rekomendasi kondisi saat ini (DSS)
+
+Setiap impor baseline snapshot memulai review DSS di latar belakang, tanpa skenario: baseline disimulasikan, masalahnya didiagnosis (proyek terlambat dari target, anggota berbeban berlebih), lalu setiap masalah diberi kandidat pengalihan task yang dinilai pada empat kriteria yang sama dan diberi alasan, beserta penambahan hari yang dibutuhkan proyek yang terlambat. Hasilnya dibaca lewat `GET /api/v1/baseline-dss`, rincian kandidat lewat `GET .../candidates/{candidate_id}`, dan `POST /api/v1/baseline-dss` menjalankannya ulang. Detail: [docs/DSS_BASELINE.md](docs/DSS_BASELINE.md).
 
 Referensi teknis: [Vite](https://vite.dev/guide/), [router modular FastAPI](https://fastapi.tiangolo.com/tutorial/bigger-applications/), [SQLAlchemy PostgreSQL](https://docs.sqlalchemy.org/en/20/dialects/postgresql.html).
 
