@@ -11,4 +11,5 @@ export const navigation: readonly NavItem[] = [
   { path: '/simulasi', label: 'Simulasi', icon: 'sliders-horizontal', description: 'Eksplorasi skenario dan perubahan pada rencana proyek.', permission: PERM.baselineRead },
   { path: '/evaluasi', label: 'Evaluasi', icon: 'chart-column', description: 'Tinjau hasil simulasi dan perbandingan dengan baseline.', permission: PERM.baselineRead },
   { path: '/dss', label: 'Rekomendasi', icon: 'list-checks', description: 'Rekomendasi aksi berdasarkan kondisi baseline dan hasil simulasi.', permission: PERM.baselineRead },
+  { path: '/laporan', label: 'Laporan', icon: 'file-text', description: 'Ringkasan hasil simulasi, evaluasi KPI, dan rekomendasi keputusan.', permission: PERM.baselineRead },
 ];
