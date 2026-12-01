@@ -242,3 +242,33 @@
   color: var(--color-muted, #7b8490);
   pointer-events: none;
 }
+
+/* Field explanation and the optional resolution sub-section */
+.sim-form .sim-field-hint {
+  display: block;
+  margin-top: 4px;
+  color: var(--color-muted, #7b8490);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.sim-form .sim-resolution {
+  border-style: dashed;
+  background: var(--color-bg, #f7f8fa);
+}
+
+.sim-form .sim-resolution legend small {
+  margin-left: 4px;
+  color: var(--color-muted, #7b8490);
+  font-weight: 500;
+}
+
+.sim-form .sim-resolution > .sim-field-hint {
+  margin: 0 0 12px;
+}
+
+.sim-form .sim-resolution-toggle {
+  display: inline-flex;
+  gap: 10px;
+  cursor: pointer;
+}

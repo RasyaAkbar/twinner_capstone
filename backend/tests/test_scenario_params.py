@@ -4,7 +4,7 @@ Baseline uji dibuat tangan supaya setiap aturan dapat dilanggar tepat satu kali:
 
     PRJ-001 development, prioritas 1, mulai 2026-01-05
         TSK-0001 BE in_progress 5 hari   <- TSK-0002 FE (hard) <- TSK-0004 FE (soft)
-        TSK-0003 BE done, TSK-0005 BE (tidak bergantung pada apa pun)
+        TSK-0003 BE done, TSK-0005 BE prioritas task 3 (tidak bergantung pada apa pun)
     PRJ-002 planning, prioritas 2, mulai 2026-03-02: TSK-0101 BE, TSK-0102 FE dropped
     PRJ-003 released, PRJ-004 on_hold
     RES-001: TSK-0001, TSK-0003 (dilepas 2026-01-06), TSK-0005, TSK-0101; cuti 2026-04-06..10
@@ -61,7 +61,7 @@ def _resource(rid, role, seniority):
     }
 
 
-def _task(tid, pid, role, status, days, start, finish):
+def _task(tid, pid, role, status, days, start, finish, rank=1):
     return {
         "task_id": tid,
         "project_id": pid,
@@ -69,7 +69,7 @@ def _task(tid, pid, role, status, days, start, finish):
         "task_name": f"Task {tid}",
         "required_role_id": role,
         "complexity_id": "CX-M",
-        "priority_rank": 1,
+        "priority_rank": rank,
         "estimated_days": days,
         "phase": "be_dev" if role == "ROLE-BE" else "fe_dev",
         "planned_start": start,
@@ -155,7 +155,9 @@ BASELINE = BaselineSnapshotData.model_validate(
             _task("TSK-0002", "PRJ-001", "ROLE-FE", "not_started", 3.0, "2026-01-12", "2026-01-14"),
             _task("TSK-0003", "PRJ-001", "ROLE-BE", "done", 2.0, "2026-01-05", "2026-01-06"),
             _task("TSK-0004", "PRJ-001", "ROLE-FE", "not_started", 2.0, "2026-01-15", "2026-01-16"),
-            _task("TSK-0005", "PRJ-001", "ROLE-BE", "not_started", 4.0, "2026-01-12", "2026-01-15"),
+            _task(
+                "TSK-0005", "PRJ-001", "ROLE-BE", "not_started", 4.0, "2026-01-12", "2026-01-15", 3
+            ),
             _task("TSK-0101", "PRJ-002", "ROLE-BE", "not_started", 6.0, "2026-03-02", "2026-03-09"),
             _task("TSK-0102", "PRJ-002", "ROLE-FE", "dropped", 1.0, "2026-03-02", "2026-03-02"),
         ],
@@ -190,7 +192,7 @@ VALID: dict[Situation, dict[str, Any]] = {
             {"task_name": "Validasi NIK", "required_role_id": "ROLE-BE", "estimated_days": 2.5}
         ],
         "removed_task_ids": ["TSK-0005"],
-        "affected_period": {"start": "2026-01-12", "end": "2026-01-23"},
+        "affected_start": "2026-01-12",
         "target_date": "2026-01-30",
     },
     Situation.MEMBER_ABSENCE: {
@@ -235,9 +237,28 @@ VALID: dict[Situation, dict[str, Any]] = {
     Situation.CRITICAL_BUG: {
         "severity": "critical",
         "fixing_days": 2,
-        "resource_id": "RES-001",
         "affected_task_ids": ["TSK-0003", "TSK-0001"],
     },
+}
+
+# Priority Change tingkat task: fitur baru prioritas 1 menggantikan TSK-0005 (prioritas 3).
+TASK_LEVEL = {
+    "level": "task",
+    "new_priority_rank": None,
+    "affected_task_ids": [],
+    "estimated_days": None,
+    "project_id": "PRJ-001",
+    "mode": "reshuffle",
+    "new_tasks": [
+        {
+            "task_name": "Fitur baru",
+            "required_role_id": "ROLE-BE",
+            "estimated_days": 3,
+            "priority_rank": 1,
+        }
+    ],
+    "replaced_task_ids": ["TSK-0005"],
+    "target_date": "2026-06-30",
 }
 
 
@@ -365,8 +386,8 @@ def test_dates_must_be_iso_format():
 
 
 def test_id_format_error_shows_an_example():
-    params = with_changes(Situation.CRITICAL_BUG, resource_id="RES1")
-    outcome = validate_parameters(Situation.CRITICAL_BUG, params, INDEX)
+    params = with_changes(Situation.MEMBER_ABSENCE, resource_id="RES1")
+    outcome = validate_parameters(Situation.MEMBER_ABSENCE, params, INDEX)
     assert [(e.loc, e.message) for e in outcome.errors] == [
         (("resource_id",), "Format tidak sah, contoh RES-001")
     ]
@@ -378,7 +399,7 @@ def test_canonical_form_fills_defaults_and_trims_text():
         "added_tasks": [
             {"task_name": "  Validasi NIK  ", "required_role_id": "ROLE-BE", "estimated_days": 1}
         ],
-        "affected_period": {"start": "2026-01-12", "end": "2026-01-23"},
+        "affected_start": "2026-01-12",
         "target_date": "2026-01-30",
     }
     outcome = validate_parameters(Situation.CHANGE_REQUEST, params, INDEX)
@@ -389,7 +410,41 @@ def test_canonical_form_fills_defaults_and_trims_text():
             {"task_name": "Validasi NIK", "required_role_id": "ROLE-BE", "estimated_days": 1.0}
         ],
         "removed_task_ids": [],
+        "resolution": None,
     }
+
+
+def test_legacy_change_request_period_keeps_its_start():
+    """Periode terdampak lama (start, end) menjadi tanggal mulainya; akhirnya tanggal target."""
+    params = copy.deepcopy(VALID[Situation.CHANGE_REQUEST])
+    del params["affected_start"]
+    params["affected_period"] = {"start": "2026-01-13", "end": "2026-01-23"}
+
+    outcome = validate_parameters(Situation.CHANGE_REQUEST, params, INDEX)
+
+    assert outcome.errors == []
+    dumped = outcome.params.model_dump(mode="json")
+    assert dumped["affected_start"] == "2026-01-13"
+    assert "affected_period" not in dumped
+
+
+@pytest.mark.parametrize(
+    ("situation", "legacy", "resolution"),
+    [
+        (
+            Situation.NEW_MEMBER,
+            {"mentor_resource_id": "RES-002", "mentor_share": 0.3},
+            {"mentor_resource_id": "RES-002", "mentor_share": 0.3},
+        ),
+        (Situation.NEW_MEMBER, {"mentor_resource_id": None, "mentor_share": None}, None),
+        (Situation.CRITICAL_BUG, {"resource_id": "RES-002"}, {"resource_id": "RES-002"}),
+    ],
+)
+def test_legacy_parameters_move_into_the_resolution(situation, legacy, resolution):
+    """Skenario yang disimpan sebelum resolusi ada tetap dapat dijalankan."""
+    outcome = validate_parameters(situation, with_changes(situation, **legacy), INDEX)
+    assert outcome.errors == []
+    assert outcome.params.model_dump(mode="json")["resolution"] == resolution
 
 
 # --- aturan per situasi ------------------------------------------------------------------------
@@ -439,13 +494,8 @@ CASES = [
     ),
     (
         Situation.CHANGE_REQUEST,
-        {"affected_period": {"start": "2026-01-23", "end": "2026-01-12"}},
-        [(("affected_period", "end"), "end_before_start")],
-    ),
-    (
-        Situation.CHANGE_REQUEST,
-        {"affected_period": {"start": "2025-12-29", "end": "2026-01-09"}},
-        [(("affected_period", "start"), "before_project_start")],
+        {"affected_start": "2025-12-29"},
+        [(("affected_start",), "before_project_start")],
     ),
     (
         Situation.CHANGE_REQUEST,
@@ -459,8 +509,34 @@ CASES = [
     ),
     (
         Situation.CHANGE_REQUEST,
-        {"affected_period": {"start": "2026-01-12"}},
-        [(("affected_period", "end"), "missing")],
+        {"affected_start": "12/01/2026"},
+        [(("affected_start",), "value_error")],
+    ),
+    # Resolusi: pemilik task tambahan memegang perannya, satu per task.
+    (
+        Situation.CHANGE_REQUEST,
+        {"resolution": {"added_task_owner_ids": ["RES-002"]}},
+        [(("resolution", "added_task_owner_ids", 0), "role_mismatch")],
+    ),
+    (
+        Situation.CHANGE_REQUEST,
+        {"resolution": {"added_task_owner_ids": ["RES-001", "RES-003"]}},
+        [(("resolution", "added_task_owner_ids"), "owner_count")],
+    ),
+    (
+        Situation.CHANGE_REQUEST,
+        {"added_tasks": [], "resolution": {"added_task_owner_ids": ["RES-001"]}},
+        [(("resolution",), "no_added_tasks")],
+    ),
+    (
+        Situation.CHANGE_REQUEST,
+        {"resolution": {"added_task_owner_ids": []}},
+        [(("resolution", "added_task_owner_ids"), "too_short")],
+    ),
+    (
+        Situation.CHANGE_REQUEST,
+        {"resolution": {"added_task_owner_ids": ["RES-999"]}},
+        [(("resolution", "added_task_owner_ids", 0), "resource_not_found")],
     ),
     # 2. Member Absence
     (
@@ -506,6 +582,22 @@ CASES = [
         {"affected_task_ids": ["TSK-0003"]},
         [(("affected_task_ids", 0), "task_closed")],
     ),
+    # Resolusi: pengganti berperan sama, bukan anggota yang tidak hadir.
+    (
+        Situation.MEMBER_ABSENCE,
+        {"resolution": {"replacement_resource_id": "RES-001"}},
+        [(("resolution", "replacement_resource_id"), "member_excluded")],
+    ),
+    (
+        Situation.MEMBER_ABSENCE,
+        {"resolution": {"replacement_resource_id": "RES-002"}},
+        [(("resolution", "replacement_resource_id"), "role_mismatch")],
+    ),
+    (
+        Situation.MEMBER_ABSENCE,
+        {"resolution": {}},
+        [(("resolution", "replacement_resource_id"), "missing")],
+    ),
     # 3. New Member
     (Situation.NEW_MEMBER, {"role_id": "ROLE-QA"}, [(("role_id",), "role_not_found")]),
     (Situation.NEW_MEMBER, {"role_id": "be"}, [(("role_id",), "string_pattern_mismatch")]),
@@ -519,17 +611,21 @@ CASES = [
     (Situation.NEW_MEMBER, {"initial_capacity": 0}, [(("initial_capacity",), "greater_than")]),
     (Situation.NEW_MEMBER, {"initial_capacity": 1.5}, [(("initial_capacity",), "less_than_equal")]),
     (Situation.NEW_MEMBER, {"join_date": "2024-01-01"}, [(("join_date",), "date_out_of_range")]),
-    # Waktu mentor (SCRUM-24): mentor harus anggota baseline, bagiannya 0 < x <= 0.5.
+    # Resolusi mentor (SCRUM-24): mentor harus anggota baseline, bagiannya 0 < x <= 0.5.
     (
         Situation.NEW_MEMBER,
-        {"mentor_resource_id": "RES-999"},
-        [(("mentor_resource_id",), "resource_not_found")],
+        {"resolution": {"mentor_resource_id": "RES-999"}},
+        [(("resolution", "mentor_resource_id"), "resource_not_found")],
     ),
-    (Situation.NEW_MEMBER, {"mentor_share": 0.3}, [(("mentor_resource_id",), "missing")]),
     (
         Situation.NEW_MEMBER,
-        {"mentor_resource_id": "RES-002", "mentor_share": 0.8},
-        [(("mentor_share",), "less_than_equal")],
+        {"resolution": {"mentor_share": 0.3}},
+        [(("resolution", "mentor_resource_id"), "missing")],
+    ),
+    (
+        Situation.NEW_MEMBER,
+        {"resolution": {"mentor_resource_id": "RES-002", "mentor_share": 0.8}},
+        [(("resolution", "mentor_share"), "less_than_equal")],
     ),
     # 4. Member Rotation or Withdrawal
     (
@@ -592,6 +688,17 @@ CASES = [
         {"existing_assignment_ids": ["ASG-1"]},
         [(("existing_assignment_ids", 0), "string_pattern_mismatch")],
     ),
+    # Resolusi: pengganti berperan sama untuk task yang dilepas.
+    (
+        Situation.MEMBER_ROTATION,
+        {"resolution": {"replacement_resource_id": "RES-001"}},
+        [(("resolution", "replacement_resource_id"), "member_excluded")],
+    ),
+    (
+        Situation.MEMBER_ROTATION,
+        {"resolution": {"replacement_resource_id": "RES-002"}},
+        [(("resolution", "replacement_resource_id"), "role_mismatch")],
+    ),
     # 5. Task Overrun
     (Situation.TASK_OVERRUN, {"task_id": "TSK-0003"}, [(("task_id",), "task_closed")]),
     (Situation.TASK_OVERRUN, {"task_id": "TSK-0102"}, [(("task_id",), "task_closed")]),
@@ -605,6 +712,33 @@ CASES = [
     ),
     (Situation.TASK_OVERRUN, {"revised_days": 400}, [(("revised_days",), "less_than_equal")]),
     (Situation.TASK_OVERRUN, {"original_days": 0}, [(("original_days",), "greater_than")]),
+    (
+        # TSK-0005 belum mulai, jadi belum ada pekerjaan yang selesai.
+        Situation.TASK_OVERRUN,
+        {"task_id": "TSK-0005", "original_days": 4, "revised_days": 6, "remaining_days": 4},
+        [(("remaining_days",), "remaining_not_started")],
+    ),
+    # Resolusi: penolong atau pengganti berperan sama, bukan pemilik task.
+    (
+        Situation.TASK_OVERRUN,
+        {"resolution": {"mode": "helper", "resource_id": "RES-001"}},
+        [(("resolution", "resource_id"), "member_excluded")],
+    ),
+    (
+        Situation.TASK_OVERRUN,
+        {"resolution": {"mode": "replacement", "resource_id": "RES-002"}},
+        [(("resolution", "resource_id"), "role_mismatch")],
+    ),
+    (
+        Situation.TASK_OVERRUN,
+        {"resolution": {"mode": "assist", "resource_id": "RES-003"}},
+        [(("resolution", "mode"), "literal_error")],
+    ),
+    (
+        Situation.TASK_OVERRUN,
+        {"resolution": {"resource_id": "RES-003"}},
+        [(("resolution", "mode"), "missing")],
+    ),
     # 6. Task Blocker
     (
         Situation.TASK_BLOCKER,
@@ -648,6 +782,39 @@ CASES = [
         [(("task_id",), "task_closed")],
     ),
     (Situation.TASK_BLOCKER, {"blocking_days": 0}, [(("blocking_days",), "greater_than")]),
+    # Resolusi: paling sedikit satu bagian; penolong/pengganti butuh jenis dan anggotanya.
+    (Situation.TASK_BLOCKER, {"resolution": {}}, [(("resolution",), "empty_resolution")]),
+    (
+        Situation.TASK_BLOCKER,
+        {"resolution": {"blocked_task_mode": "helper"}},
+        [(("resolution", "blocked_task_resource_id"), "missing")],
+    ),
+    (
+        Situation.TASK_BLOCKER,
+        {"resolution": {"blocked_task_resource_id": "RES-001"}},
+        [(("resolution", "blocked_task_mode"), "missing")],
+    ),
+    (
+        Situation.TASK_BLOCKER,
+        {"resolution": {"blocked_task_mode": "helper", "blocked_task_resource_id": "RES-002"}},
+        [(("resolution", "blocked_task_resource_id"), "member_excluded")],
+    ),
+    (
+        Situation.TASK_BLOCKER,
+        {"resolution": {"blocked_task_mode": "replacement", "blocked_task_resource_id": "RES-001"}},
+        [(("resolution", "blocked_task_resource_id"), "role_mismatch")],
+    ),
+    (
+        # Pemilik task terblokir sudah beralih ke task independen tanpa resolusi.
+        Situation.TASK_BLOCKER,
+        {"resolution": {"independent_task_owner_id": "RES-002"}},
+        [(("resolution", "independent_task_owner_id"), "member_excluded")],
+    ),
+    (
+        Situation.TASK_BLOCKER,
+        {"independent_task_ids": [], "resolution": {"independent_task_owner_id": "RES-003"}},
+        [(("resolution", "independent_task_owner_id"), "no_tasks")],
+    ),
     # 7. Priority Change
     (
         Situation.PRIORITY_CHANGE,
@@ -696,11 +863,94 @@ CASES = [
         [(("affected_task_ids", 0), "task_closed")],
     ),
     (Situation.PRIORITY_CHANGE, {"estimated_days": -1}, [(("estimated_days",), "greater_than")]),
+    (
+        Situation.PRIORITY_CHANGE,
+        {"new_priority_rank": None},
+        [(("new_priority_rank",), "missing")],
+    ),
+    (
+        Situation.PRIORITY_CHANGE,
+        {"mode": "add_scope"},
+        [(("mode",), "not_applicable")],
+    ),
+    # Tingkat task.
+    (
+        Situation.PRIORITY_CHANGE,
+        {**TASK_LEVEL, "new_priority_rank": 1},
+        [(("new_priority_rank",), "not_applicable")],
+    ),
+    (Situation.PRIORITY_CHANGE, {**TASK_LEVEL, "mode": None}, [(("mode",), "missing")]),
+    (
+        Situation.PRIORITY_CHANGE,
+        {**TASK_LEVEL, "new_tasks": [], "replaced_task_ids": [], "mode": "add_scope"},
+        [(("new_tasks",), "no_task_change")],
+    ),
+    (
+        Situation.PRIORITY_CHANGE,
+        {**TASK_LEVEL, "replaced_task_ids": ["TSK-0001"]},
+        [(("replaced_task_ids", 0), "replaced_not_lower")],
+    ),
+    (
+        Situation.PRIORITY_CHANGE,
+        {**TASK_LEVEL, "replaced_task_ids": []},
+        [(("replaced_task_ids",), "missing")],
+    ),
+    (
+        Situation.PRIORITY_CHANGE,
+        {**TASK_LEVEL, "mode": "add_scope"},
+        [(("replaced_task_ids",), "not_applicable")],
+    ),
+    (
+        Situation.PRIORITY_CHANGE,
+        {**TASK_LEVEL, "replaced_task_ids": ["TSK-0101"]},
+        [(("replaced_task_ids", 0), "task_other_project")],
+    ),
+    (
+        Situation.PRIORITY_CHANGE,
+        {
+            **TASK_LEVEL,
+            "project_id": "PRJ-004",
+            "replaced_task_ids": [],
+            "mode": "add_scope",
+            "target_date": "2026-08-31",
+        },
+        [(("project_id",), "project_inactive")],
+    ),
+    (
+        Situation.PRIORITY_CHANGE,
+        {**TASK_LEVEL, "reprioritized_tasks": [{"task_id": "TSK-0001", "priority_rank": 1}]},
+        [(("reprioritized_tasks", 0, "priority_rank"), "rank_unchanged")],
+    ),
+    (
+        Situation.PRIORITY_CHANGE,
+        {
+            **TASK_LEVEL,
+            "new_tasks": [],
+            "reprioritized_tasks": [{"task_id": "TSK-0005", "priority_rank": 1}],
+        },
+        [(("replaced_task_ids", 0), "replaced_reprioritized")],
+    ),
+    (
+        Situation.PRIORITY_CHANGE,
+        {**TASK_LEVEL, "new_tasks": [{**TASK_LEVEL["new_tasks"][0], "priority_rank": 0}]},
+        [(("new_tasks", 0, "priority_rank"), "greater_than_equal")],
+    ),
     # 8. Critical Bug
     (
         Situation.CRITICAL_BUG,
-        {"resource_id": "RES-999"},
-        [(("resource_id",), "resource_not_found")],
+        {"resolution": {"resource_id": "RES-999"}},
+        [(("resolution", "resource_id"), "resource_not_found")],
+    ),
+    (
+        Situation.CRITICAL_BUG,
+        {"affected_task_ids": []},
+        [(("affected_task_ids",), "too_short")],
+    ),
+    (
+        # Task pertama menentukan siapa yang memperbaiki; TSK-0102 belum pernah ditugaskan.
+        Situation.CRITICAL_BUG,
+        {"affected_task_ids": ["TSK-0102", "TSK-0001"]},
+        [(("affected_task_ids", 0), "no_owner")],
     ),
     (
         Situation.CRITICAL_BUG,
@@ -746,15 +996,47 @@ ALSO_VALID = [
     (Situation.MEMBER_ABSENCE, {"absence_type": "maternity_leave"}),
     (Situation.NEW_MEMBER, {"onboarding_weeks": 1, "initial_capacity": 1}),
     (Situation.NEW_MEMBER, {"onboarding_weeks": 1.5}),
-    # Mentor opsional; tanpa bagian waktu dipakai bawaan 20%.
-    (Situation.NEW_MEMBER, {"mentor_resource_id": "RES-002"}),
-    (Situation.NEW_MEMBER, {"mentor_resource_id": "RES-002", "mentor_share": 0.5}),
+    # Mentor adalah resolusi opsional; tanpa bagian waktu dipakai bawaan 20%.
+    (Situation.NEW_MEMBER, {"resolution": {"mentor_resource_id": "RES-002"}}),
+    (
+        Situation.NEW_MEMBER,
+        {"resolution": {"mentor_resource_id": "RES-002", "mentor_share": 0.5}},
+    ),
+    # Resolusi yang lengkap untuk situasi lain.
+    (Situation.CHANGE_REQUEST, {"resolution": {"added_task_owner_ids": ["RES-003"]}}),
+    (Situation.MEMBER_ABSENCE, {"resolution": {"replacement_resource_id": "RES-003"}}),
+    (
+        # Tanpa task terdampak: semua task aktif RES-001 (BE) dialihkan.
+        Situation.MEMBER_ABSENCE,
+        {"affected_task_ids": [], "resolution": {"replacement_resource_id": "RES-003"}},
+    ),
+    (Situation.MEMBER_ROTATION, {"resolution": {"replacement_resource_id": "RES-003"}}),
+    (Situation.TASK_OVERRUN, {"resolution": {"mode": "helper", "resource_id": "RES-003"}}),
+    (Situation.TASK_OVERRUN, {"resolution": {"mode": "replacement", "resource_id": "RES-003"}}),
+    (Situation.TASK_BLOCKER, {"resolution": {"independent_task_owner_id": "RES-003"}}),
+    (
+        Situation.TASK_BLOCKER,
+        {
+            "resolution": {
+                "independent_task_owner_id": "RES-003",
+                "blocked_task_mode": "helper",
+                "blocked_task_resource_id": "RES-003",
+            },
+            "task_id": "TSK-0001",
+            "blocking_task_id": None,
+        },
+    ),
+    (Situation.CRITICAL_BUG, {"resolution": {"resource_id": "RES-002"}}),
     # Withdrawal: keluar dari tim tanpa proyek tujuan.
     (Situation.MEMBER_ROTATION, {"destination_project_id": None, "existing_assignment_ids": []}),
     # Pindah ke proyek on_hold diperbolehkan; hanya proyek yang sudah rilis yang ditolak.
     (Situation.MEMBER_ROTATION, {"destination_project_id": "PRJ-004"}),
     # Sisa pekerjaan boleh sama dengan estimasi baru (belum dikerjakan sama sekali).
     (Situation.TASK_OVERRUN, {"remaining_days": 8}),
+    (
+        Situation.TASK_OVERRUN,
+        {"task_id": "TSK-0005", "original_days": 4, "revised_days": 6, "remaining_days": 6},
+    ),
     (Situation.TASK_OVERRUN, {"original_days": 5.0, "revised_days": 5.5, "remaining_days": 0.5}),
     # Penghambat di luar baseline (vendor, misalnya).
     (Situation.TASK_BLOCKER, {"blocking_task_id": None}),
@@ -768,7 +1050,24 @@ ALSO_VALID = [
     ),
     # Bug boleh ditemukan di task yang sudah selesai atau dibatalkan.
     (Situation.CRITICAL_BUG, {"affected_task_ids": ["TSK-0003", "TSK-0102"]}),
-    (Situation.CRITICAL_BUG, {"severity": "low", "affected_task_ids": []}),
+    (Situation.CRITICAL_BUG, {"severity": "low", "affected_task_ids": ["TSK-0001"]}),
+    # Task pertama tanpa pemilik boleh bila anggota yang memperbaiki diisi di resolusi.
+    (
+        Situation.CRITICAL_BUG,
+        {"affected_task_ids": ["TSK-0102"], "resolution": {"resource_id": "RES-002"}},
+    ),
+    # Priority Change tingkat task: reshuffle, dan tambah scope yang menaikkan prioritas task.
+    (Situation.PRIORITY_CHANGE, TASK_LEVEL),
+    (
+        Situation.PRIORITY_CHANGE,
+        {
+            **TASK_LEVEL,
+            "mode": "add_scope",
+            "new_tasks": [],
+            "replaced_task_ids": [],
+            "reprioritized_tasks": [{"task_id": "TSK-0005", "priority_rank": 1}],
+        },
+    ),
 ]
 
 

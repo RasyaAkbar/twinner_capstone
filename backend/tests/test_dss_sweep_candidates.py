@@ -19,7 +19,13 @@ from app.modules.dss.sweep_candidates import (
     SweepReferenceError,
     build_candidates,
 )
-from app.modules.dss.sweep_levers import LEVERS, LeverKind, LeverOption
+from app.modules.dss.sweep_levers import (
+    LEVERS,
+    PRIORITY_TASK_LEVER,
+    LeverKind,
+    LeverOption,
+    lever_for,
+)
 from app.modules.simulasi.scenario_models import Situation
 from app.modules.simulasi.scenario_params import SITUATIONS, validate_parameters
 from app.modules.simulasi.sim_actions import ReassignTasks
@@ -43,9 +49,14 @@ def test_every_situation_has_one_lever():
     assert set(LEVERS) == set(Situation)
     for situation, spec in LEVERS.items():
         assert spec.situation == situation
-        if spec.kind == LeverKind.PARAMETER:
-            # Lever parameter mengganti field yang memang ada di parameter situasinya.
+        if spec.kind == LeverKind.PARAMETER and spec.assign is None:
+            # Lever parameter tanpa `assign` mengganti field yang ada di parameter situasinya.
             assert spec.lever in SITUATIONS[situation].model.model_fields
+    task_level = with_changes(Situation.PRIORITY_CHANGE, level="task")
+    assert lever_for(Situation.PRIORITY_CHANGE, task_level) is PRIORITY_TASK_LEVER
+    assert lever_for(Situation.PRIORITY_CHANGE, VALID[Situation.PRIORITY_CHANGE]) is LEVERS[
+        Situation.PRIORITY_CHANGE
+    ]
 
 
 def test_parameter_levers_follow_scrum_61_table():
@@ -62,14 +73,15 @@ def test_parameter_levers_follow_scrum_61_table():
 
 
 EXPECTED_CURRENT = {
-    Situation.CHANGE_REQUEST: (None, "Tanpa pengalihan"),
-    Situation.MEMBER_ABSENCE: (None, "Tanpa pengalihan"),
+    Situation.CHANGE_REQUEST: (None, "Tanpa resolusi"),
+    Situation.MEMBER_ABSENCE: (None, "Tanpa resolusi"),
     Situation.NEW_MEMBER: (None, "Tanpa mentor"),
-    Situation.MEMBER_ROTATION: (None, "Tanpa pengalihan"),
-    Situation.TASK_OVERRUN: (None, "Tanpa pengalihan"),
-    Situation.TASK_BLOCKER: (None, "Tanpa pengalihan"),
+    Situation.MEMBER_ROTATION: (None, "Tanpa resolusi"),
+    Situation.TASK_OVERRUN: (None, "Tanpa resolusi"),
+    Situation.TASK_BLOCKER: (None, "Tanpa resolusi"),
     Situation.PRIORITY_CHANGE: (1, "Peringkat prioritas 1"),
-    Situation.CRITICAL_BUG: ("RES-001", "Anggota RES-001 (RES-001)"),
+    # Tanpa resolusi: pemilik task terdampak pertama (TSK-0003) yang memperbaiki.
+    Situation.CRITICAL_BUG: ("RES-001", "Anggota RES-001 (RES-001), pemilik task"),
 }
 
 
@@ -121,31 +133,33 @@ def test_parameter_candidates_are_validated_and_ordered(monkeypatch):
     assert summary(result) == [
         ("RES-001", "Anggota RES-001 (RES-001)", True, None),
         ("RES-002", "Anggota RES-002 (RES-002)", False, None),
+        (None, "Tanpa mentor", False, None),
         ("RES-009", "Mentor RES-009", False, "Anggota RES-009 tidak ada di baseline"),
-        (None, "Tanpa mentor", False, "Pilih mentor bila bagian waktu mentor diisi"),
         ("RES-003", "Anggota RES-003 (RES-003)", False, "Cuti sepanjang onboarding"),
     ]
     alternative = result.candidates[1]
-    assert alternative.parameters["mentor_resource_id"] == "RES-002"
-    assert alternative.parameters["mentor_share"] == 0.3
-    assert [c.value for c in result.eligible] == ["RES-001", "RES-002"]
-    assert [c.value for c in result.excluded] == ["RES-009", None, "RES-003"]
+    assert alternative.parameters["resolution"] == {
+        "mentor_resource_id": "RES-002",
+        "mentor_share": 0.3,
+    }
+    assert result.candidates[2].parameters["resolution"] is None
+    assert [c.value for c in result.eligible] == ["RES-001", "RES-002", None]
+    assert [c.value for c in result.excluded] == ["RES-009", "RES-003"]
     # Parameter pengguna tidak ikut berubah oleh kandidat lain.
-    assert result.current.parameters["mentor_resource_id"] == "RES-001"
+    assert result.current.parameters["resolution"]["mentor_resource_id"] == "RES-001"
 
 
 def test_option_changes_other_fields_with_the_lever(monkeypatch):
     use_options(
-        monkeypatch, Situation.NEW_MEMBER, LeverOption(None, changes={"mentor_share": None})
+        monkeypatch, Situation.NEW_MEMBER, LeverOption("RES-002", changes={"initial_capacity": 0.8})
     )
 
     result = build_candidates(Situation.NEW_MEMBER, MENTORED, BASELINE)
 
-    without_mentor = result.candidates[1]
-    assert without_mentor.eligible
-    assert without_mentor.label == "Tanpa mentor"
-    assert without_mentor.parameters["mentor_resource_id"] is None
-    assert without_mentor.parameters["mentor_share"] is None
+    other = result.candidates[1]
+    assert other.eligible
+    assert other.parameters["resolution"]["mentor_resource_id"] == "RES-002"
+    assert other.parameters["initial_capacity"] == 0.8
 
 
 def test_priority_rank_candidates(monkeypatch):
@@ -192,7 +206,7 @@ def test_reassignment_candidates_keep_parameters_and_carry_actions(monkeypatch):
     result = build_candidates(Situation.MEMBER_ABSENCE, VALID[Situation.MEMBER_ABSENCE], BASELINE)
 
     assert summary(result) == [
-        (None, "Tanpa pengalihan", True, None),
+        (None, "Tanpa resolusi", True, None),
         ("RES-003", "Anggota RES-003 (RES-003)", False, None),
         ("RES-002", "Anggota RES-002 (RES-002)", False, "Peran ROLE-FE tidak cocok"),
     ]

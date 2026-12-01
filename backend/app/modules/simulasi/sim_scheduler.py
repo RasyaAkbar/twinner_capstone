@@ -12,15 +12,23 @@ Setiap hari kerja mulai `start_date`, penjadwal:
    hari kerja sebelumnya. Dengan begitu keterlambatan pendahulu karena effort-nya bertambah
    diteruskan sebesar p, sedangkan pendahulu yang mulai terlambat menunda task sepenuhnya.
 3. Menahan task terblokir (Task Blocker) selama sisa hari blokirnya, dihitung sejak task itu
-   siap dikerjakan. Pemiliknya beralih ke task lain.
+   siap dikerjakan. Pemiliknya beralih ke task lain. Task terdampak Critical Bug berhenti
+   sampai perbaikannya selesai (`CapacityCalendar.pauses`).
 4. Untuk setiap anggota yang bekerja hari itu (urut resource_id): melanjutkan task yang sedang
    dipegangnya, lalu memulai task miliknya yang siap menurut prioritas (prioritas proyek,
    prioritas task, planned_start, task_id) selama bobotnya (`load_weight`) masih muat di
-   kapasitas bebas. Task pertama yang tidak muat menghentikan antrean anggota itu.
+   kapasitas bebas. Task pool yang `claimable` (fitur baru Priority Change tingkat task) ikut
+   antrean setiap anggota yang memegang perannya, sehingga anggota pertama yang longgar
+   mengambilnya sesuai prioritasnya. Task pertama yang tidak muat menghentikan antrean anggota
+   itu.
 5. Membagikan task pool yang siap kepada anggota yang memegang perannya dan kapasitas bebasnya
    paling besar (peran utama didahulukan). Task tetap milik anggota itu sampai selesai.
 6. Anggota "penolong" (anggota baru, anggota yang dirotasi ke proyek tujuan) mengambil task
-   belum mulai milik anggota lain yang tidak sempat memulainya hari itu.
+   belum mulai milik anggota lain yang tidak sempat memulainya hari itu. Lalu penolong task
+   (`Assist`, resolusi atau respons DSS) memakai kapasitas bebas yang tersisa dari task-nya
+   sendiri untuk task yang dibantunya: bagian r = min(1, sisa kapasitas / bobot task). Pada
+   task yang sedang tertahan blocker, sisa hari blokir berkurang r tambahan; pada task yang
+   sudah berjalan, sisa effort berkurang r. Bobotnya (r x bobot task) masuk beban penolong.
 7. Mengurangi sisa effort setiap task yang dikerjakan sebesar
    min(1, kapasitas bebas / total bobot task yang dikerjakan) hari: penuh bila semua task
    muat di kapasitas bebas, sebanding bila tidak (misalnya saat hotfix, tiket, onboarding).
@@ -36,7 +44,7 @@ Hasilnya (`ScheduleResult`) menjadi masukan KPI Calculator (`sim_kpi`).
 
 import bisect
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
 
@@ -107,6 +115,8 @@ class ScheduleResult:
     tasks: dict[str, TaskOutcome]
     members: dict[str, list[MemberDay]]
     warnings: list[ScheduleWarning]
+    # Hari kerja setiap task tertahan blocker (Task Blocker), dasar hari tunggu FR-04.10.
+    blocked: dict[str, list[date]] = field(default_factory=dict)
 
 
 def daily_load(capacity: DayCapacity, project_weight: float) -> float | None:
@@ -182,7 +192,10 @@ class _Run:
         self.earliest: dict[str, date] = {}
         self.owner: dict[str, str | None] = {}
         self.started: dict[str, date] = {}
-        self.block_left: dict[str, int] = {}
+        self.block_left: dict[str, float] = {}
+        self.blocked_on: dict[str, list[date]] = {}
+        self.held_today: set[str] = set()
+        self.paused_today: set[str] = set()
         self.dep_ready: dict[str, date] = {}
         self.pending: set[str] = set()
         self.unstarted: set[str] = set()
@@ -191,6 +204,9 @@ class _Run:
         self.pool: list[int] = []
         self.releases: list[tuple[date, str, str]] = []
         self.transfers: list[tuple[date, str, str]] = []
+        self.assists: list[tuple[date, str, str]] = []
+        # Penolong -> task yang dibantunya, mulai hari `Assist.on`.
+        self.helping: dict[str, list[str]] = {}
 
         for task in schedulable:
             task_id = task.task_id
@@ -221,8 +237,13 @@ class _Run:
                 self.releases.append((release.on, task_id, release.resource_id))
             for transfer in task.transfers:
                 self.transfers.append((transfer.on, task_id, transfer.resource_id))
+            for assist in task.assists:
+                self.assists.append((assist.on, task_id, assist.resource_id))
         self.releases.sort()
         self.transfers.sort()
+        self.assists.sort()
+        self.pauses = {t: until for t, until in calendar.pauses.items() if t in self.pending}
+        self.claimable = {t.task_id for t in schedulable if t.claimable}
 
         self.preds: dict[str, list[tuple[str, float]]] = defaultdict(list)
         self.dependents: dict[str, list[tuple[str, float]]] = defaultdict(list)
@@ -240,7 +261,7 @@ class _Run:
         self._initial_checks()
         member_days: dict[str, list[MemberDay]] = {rid: [] for rid in self.members}
         last_day = self.w.start_date
-        release_at = transfer_at = 0
+        release_at = transfer_at = assist_at = 0
         for i, day in enumerate(self.cal.days):
             if not self.pending:
                 break
@@ -253,6 +274,11 @@ class _Run:
                 _, task_id, resource_id = self.transfers[transfer_at]
                 self._transfer(task_id, resource_id)
                 transfer_at += 1
+            while assist_at < len(self.assists) and self.assists[assist_at][0] <= day:
+                _, task_id, resource_id = self.assists[assist_at]
+                if resource_id in self.queue:
+                    self.helping.setdefault(resource_id, []).append(task_id)
+                assist_at += 1
 
             blocked = self._prepare_day(day)
             states: dict[str, list] = {}
@@ -265,17 +291,29 @@ class _Run:
             for rid in self.helpers:
                 if rid in states:
                     self._help(rid, states[rid], day, blocked)
+            if self.helping:
+                self._assist(states)
 
             for rid in self.members:
                 capacity = self.cal.at(rid, i)
                 state = states.get(rid)
-                project, worked = (state[2], state[3]) if state else (0.0, [])
+                project, worked, assisted = state[2:5] if state else (0.0, [], [])
                 if worked and project > EPS:
                     rate = min(1.0, state[1] / project)
                     for task_id in list(worked):
+                        if task_id not in self.pending:
+                            continue  # sudah diselesaikan penolongnya hari ini
                         self.remaining[task_id] -= rate
                         if self.remaining[task_id] <= EPS:
                             self._finish(task_id, day, rid)
+                for task_id, rate, held in assisted:
+                    if held or task_id not in self.pending:
+                        continue
+                    self.remaining[task_id] -= rate
+                    if self.remaining[task_id] <= EPS:
+                        self._finish(task_id, day, self.owner[task_id])
+                if assisted:
+                    worked = [*worked, *(t for t, _, _ in assisted if t not in worked)]
                 if self.record:
                     member_days[rid].append(
                         MemberDay(
@@ -300,6 +338,7 @@ class _Run:
             tasks=self.outcomes,
             members=member_days if self.record else {},
             warnings=self.warnings,
+            blocked=self.blocked_on,
         )
 
     def _initial_checks(self) -> None:
@@ -321,39 +360,58 @@ class _Run:
                 self._check_takers(task_id, start)
 
     def _prepare_day(self, day: date) -> set[str]:
-        """Catat dependency yang terpenuhi dan kurangi hari blokir; kembalikan task tertahan."""
+        """Catat dependency yang terpenuhi dan kurangi hari blokir; kembalikan task yang tidak
+        dapat dikerjakan hari ini (tertahan blocker atau berhenti menunggu perbaikan bug)."""
         for task_id in self.unstarted:
             if task_id not in self.dep_ready and self._deps_met(task_id):
                 self.dep_ready[task_id] = day
-        blocked: set[str] = set()
+        held: set[str] = set()
         for task_id, left in self.block_left.items():
-            if left <= 0 or task_id not in self.pending:
+            if left <= EPS or task_id not in self.pending:
                 continue
             if task_id in self.started or (
                 task_id in self.dep_ready and day >= self.earliest[task_id]
             ):
                 self.block_left[task_id] = left - 1
-                blocked.add(task_id)
-        return blocked
+                held.add(task_id)
+                self.blocked_on.setdefault(task_id, []).append(day)
+        self.held_today = held
+        self.paused_today = {
+            task_id
+            for task_id, until in self.pauses.items()
+            if day <= until and task_id in self.pending
+        }
+        return held | self.paused_today
 
     def _own_work(self, rid: str, capacity: DayCapacity, day: date, blocked: set[str]) -> list:
         free = capacity.free
         worked = [t for t in self.holding[rid] if t not in blocked]
         project = sum(self.weight[t] for t in worked)
-        queue = self.queue[rid]
-        j = 0
-        while j < len(queue):
-            task_id = self.order[queue[j]]
+        ranks = list(self.queue[rid])
+        if self.claimable:
+            resource = self.w.resources[rid]
+            ranks += [
+                rank
+                for rank in self.pool
+                if self.order[rank] in self.claimable and self._can_take(resource, rank, day)
+            ]
+            ranks.sort()
+        for rank in ranks:
+            task_id = self.order[rank]
             if not self._ready(task_id, day, blocked):
-                j += 1
                 continue
             if not self._fits(project, self.weight[task_id], free):
                 break
-            queue.pop(j)
+            if self.owner[task_id] is None:
+                self.pool.remove(rank)
+                self.owner[task_id] = rid
+            else:
+                self.queue[rid].remove(rank)
             self._start(task_id, rid, day)
             worked.append(task_id)
             project += self.weight[task_id]
-        return [capacity, free, project, worked]
+        # [kapasitas, bebas, bobot dikerjakan, task sendiri, (task dibantu, bagian, tertahan)]
+        return [capacity, free, project, worked, []]
 
     def _share_pool(self, states: dict[str, list], day: date, blocked: set[str]) -> None:
         j = 0
@@ -425,6 +483,32 @@ class _Run:
             state[3].append(task_id)
             state[2] += self.weight[task_id]
 
+    def _can_take(self, resource, rank: int, day: date) -> bool:
+        task = self.w.tasks[self.order[rank]]
+        return resource.can_do(task.required_role_id) and resource.works_on(task.project_id, day)
+
+    def _assist(self, states: dict[str, list]) -> None:
+        """Penolong memakai kapasitas bebas yang tersisa setelah task-nya sendiri."""
+        for rid, task_ids in self.helping.items():
+            state = states.get(rid)
+            if state is None:
+                continue
+            for task_id in task_ids:
+                if task_id not in self.pending or self.owner.get(task_id) in (None, rid):
+                    continue
+                held = task_id in self.held_today
+                if not held and (task_id not in self.started or task_id in self.paused_today):
+                    continue
+                leftover = state[1] - state[2]
+                if leftover <= EPS:
+                    break
+                weight = self.weight[task_id]
+                rate = min(1.0, leftover / weight) if weight > EPS else 1.0
+                state[2] += rate * weight
+                if held:
+                    self.block_left[task_id] -= rate
+                state[4].append((task_id, rate, held))
+
     # --- bantuan -------------------------------------------------------------------------------
 
     @staticmethod
@@ -439,7 +523,7 @@ class _Run:
             task_id in self.dep_ready
             and day >= self.earliest[task_id]
             and task_id not in blocked
-            and self.block_left.get(task_id, 0) <= 0
+            and self.block_left.get(task_id, 0) <= EPS
         )
 
     def _deps_met(self, task_id: str) -> bool:

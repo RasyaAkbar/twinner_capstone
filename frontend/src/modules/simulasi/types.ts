@@ -240,12 +240,18 @@ export type NewTask = {
   estimated_days: number;
 };
 
+// Optional resolution: the decision taken in response to the situation.
+export type ResolutionMode = 'helper' | 'replacement';
+
 export type ChangeRequestParams = {
   project_id: string;
   added_tasks: NewTask[];
   removed_task_ids: string[];
-  affected_period: DateRange;
+  // The affected period runs from this date to the target date.
+  affected_start: string;
   target_date: string;
+  // One owner per added task, in the same order.
+  resolution?: { added_task_owner_ids: Array<string | null> } | null;
 };
 
 export type MemberAbsenceParams = {
@@ -256,6 +262,7 @@ export type MemberAbsenceParams = {
     | 'maternity_leave';
   absence_period: DateRange;
   affected_task_ids: string[];
+  resolution?: { replacement_resource_id: string } | null;
 };
 
 export type NewMemberParams = {
@@ -264,8 +271,10 @@ export type NewMemberParams = {
   join_date: string;
   onboarding_weeks: number;
   initial_capacity: number;
-  mentor_resource_id?: string | null;
-  mentor_share?: number | null;
+  resolution?: {
+    mentor_resource_id: string;
+    mentor_share?: number | null;
+  } | null;
 };
 
 export type MemberRotationParams = {
@@ -274,6 +283,7 @@ export type MemberRotationParams = {
   destination_project_id?: string | null;
   transfer_date: string;
   existing_assignment_ids: string[];
+  resolution?: { replacement_resource_id: string } | null;
 };
 
 export type TaskOverrunParams = {
@@ -281,6 +291,7 @@ export type TaskOverrunParams = {
   original_days: number;
   revised_days: number;
   remaining_days: number;
+  resolution?: { mode: ResolutionMode; resource_id: string } | null;
 };
 
 export type TaskBlockerParams = {
@@ -288,21 +299,38 @@ export type TaskBlockerParams = {
   blocking_task_id?: string | null;
   blocking_days: number;
   independent_task_ids: string[];
+  resolution?: {
+    independent_task_owner_id?: string | null;
+    blocked_task_mode?: ResolutionMode | null;
+    blocked_task_resource_id?: string | null;
+  } | null;
+};
+
+export type PriorityTask = NewTask & {
+  priority_rank: number;
 };
 
 export type PriorityChangeParams = {
   project_id: string;
-  new_priority_rank: number;
+  level: 'project' | 'task';
+  // Project level.
+  new_priority_rank?: number | null;
   affected_task_ids: string[];
   estimated_days?: number | null;
+  // Task level.
+  mode?: 'add_scope' | 'reshuffle' | null;
+  new_tasks: PriorityTask[];
+  reprioritized_tasks: Array<{ task_id: string; priority_rank: number }>;
+  replaced_task_ids: string[];
   target_date: string;
 };
 
 export type CriticalBugParams = {
   severity: string;
   fixing_days: number;
-  resource_id: string;
+  // At least one; without a resolution the owner of the first task fixes the bug.
   affected_task_ids: string[];
+  resolution?: { resource_id: string } | null;
 };
 
 export type ScenarioParameterMap = {

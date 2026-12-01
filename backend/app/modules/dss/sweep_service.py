@@ -16,10 +16,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.modules.dss.models import DssSweep, DssSweepCandidate, SweepStatus
-from app.modules.dss.sweep_levers import LEVERS
+from app.modules.dss.sweep_levers import lever_for
 from app.modules.dss.sweep_runner import CandidateStatus, SweepRun
 from app.modules.dss.sweep_scoring import Ranking, ScoringWeights
-from app.modules.simulasi.scenario_models import Situation
 from app.modules.simulasi.simulation_models import SimulationRun
 
 ACTIVE = (SweepStatus.PENDING.value, SweepStatus.RUNNING.value)
@@ -41,7 +40,7 @@ def start_sweep(db: Session, run: SimulationRun, username: str | None) -> DssSwe
         scenario_id=run.scenario_id,
         run_id=run.run_id,
         situation=run.situation,
-        lever=LEVERS[Situation(run.situation)].lever,
+        lever=lever_for(run.situation, run.parameters).lever,
         weights=weights_from(get_settings()).as_json(),
         created_by=username,
     )

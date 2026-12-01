@@ -19,11 +19,13 @@ dinilai pada empat kriteria §IV.2.4. Setiap kriteria bernilai 0..1, lebih besar
    antara kandidat, lalu dirata-rata atas KPI yang nilainya berbeda antar kandidat. Nilai
    kosong mengikuti statusnya: better = 1, worse = 0.
 
-Keadaan acuan kriteria 2 dan 3 adalah keadaan tanpa keterlibatan anggota itu: skenario pengguna
-untuk lever pengalihan, dan baseline untuk lever parameter (mentor, perbaikan bug). Dengan
-begitu anggota pilihan pengguna dinilai dengan cara yang sama dengan anggota lain.
+Keadaan acuan kriteria 2 dan 3 adalah keadaan tanpa keterlibatan anggota itu: skenario tanpa
+resolusi untuk lever pengalihan (skenario pengguna, atau kandidat "tanpa resolusi" bila pengguna
+memilih resolusi), dan baseline untuk lever parameter (mentor, perbaikan bug). Dengan begitu
+anggota pilihan pengguna dinilai dengan cara yang sama dengan anggota lain. Periode pengganti
+selama cuti berakhir saat task kembali ke pemiliknya.
 
-Kandidat tanpa anggota (tanpa mentor, tanpa pengalihan, Priority Change) hanya dinilai pada
+Kandidat tanpa anggota (tanpa mentor, tanpa resolusi, Priority Change) hanya dinilai pada
 kriteria 4; bobot kriteria lain tidak berlaku. Total = rata-rata berbobot kriteria yang berlaku
 (`ScoringWeights`, bawaan sama rata 0.25 sampai disepakati tim). Bila total sama, pilihan
 pengguna didahulukan, sehingga DSS hanya mengusulkan perubahan yang benar-benar lebih baik.
@@ -40,7 +42,7 @@ import bisect
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from enum import StrEnum
 from typing import Any
 
@@ -74,6 +76,7 @@ PROBLEM_KPIS = (
     CASCADE_DELAY_IMPACT,
 )
 WORK_COMPONENTS = ("overloaded_weeks", "peak_rli", "own_delay_days")
+ONE_DAY = timedelta(days=1)
 
 
 class Criterion(StrEnum):
@@ -265,6 +268,19 @@ class _Context:
         self.days = self.base.calendar.days
         self.holidays = self.base.world.holidays
         self._current: dict[date, SideRun] = {}
+        # Skenario tanpa resolusi: acuan lever pengalihan.
+        self.unresolved = sweep.current
+        if sweep.current.candidate.actions:
+            self.unresolved = next(
+                (
+                    r
+                    for r in sweep.done
+                    if not r.candidate.is_current
+                    and not r.candidate.actions
+                    and r.candidate.value is None
+                ),
+                sweep.current,
+            )
 
     def member(self, result: CandidateRun) -> SimResource | None:
         """Anggota yang menjadi nilai lever kandidat, bila ada."""
@@ -276,12 +292,12 @@ class _Context:
         assert result.until is not None
         if self.kind == LeverKind.PARAMETER:
             return self.base.side(result.until)
-        current = self.sweep.current
-        assert current.side is not None and current.run is not None
-        if result.until == current.until:
-            return current.side
+        unresolved = self.unresolved
+        assert unresolved.side is not None and unresolved.run is not None
+        if result.until == unresolved.until:
+            return unresolved.side
         if result.until not in self._current:
-            self._current[result.until] = scenario_side(self.base, current.run, result.until)
+            self._current[result.until] = scenario_side(self.base, unresolved.run, result.until)
         return self._current[result.until]
 
     def required_roles(self, result: CandidateRun) -> set[str]:
@@ -324,6 +340,9 @@ class _Context:
             for task_id in action.task_ids
         ]
         end = result.until if None in finishes else max(f for f in finishes if f is not None)
+        returns = [a.return_on for a in candidate.actions if getattr(a, "return_on", None)]
+        if returns:
+            end = min(end, min(returns) - ONE_DAY)
         return [day for day in self.days if start <= day <= end]
 
 

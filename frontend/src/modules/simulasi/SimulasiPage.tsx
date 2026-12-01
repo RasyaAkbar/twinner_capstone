@@ -5,7 +5,7 @@ import type { Baseline, Scenario, ScenarioSummary, SituationInfo, } from './type
 import { ApiError } from '../../shared/api/client';
 import { Button, ConfirmDialog } from '../../shared/ui';
 import { ScenarioForm, type Draft } from './ScenarioForm';
-import { createInitialParameters, serializeParameters, SITUATION_ORDER, } from './situations';
+import { createInitialParameters, serializeParameters, SITUATION_ORDER, upgradeParameters, } from './situations';
 import { mapParameterErrors, mapApiErrors, type FieldErrors, } from './validation';
 import './simulasi.css';
 import { withOriginalTaskEstimate } from './baselineOptions';
@@ -20,7 +20,7 @@ function errorMessage(error: unknown): string {
 function toDraft(scenario: Scenario): Draft {
     return {
         name: scenario.name,
-        parameters: structuredClone(scenario.parameters),
+        parameters: upgradeParameters(scenario.situation, structuredClone(scenario.parameters)),
     };
 }
 function sourceLabel(source: string): string {

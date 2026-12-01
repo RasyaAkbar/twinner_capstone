@@ -35,6 +35,7 @@ from app.modules.simulasi.scenario_service import (
     ScenarioValidationError,
 )
 from app.modules.simulasi.sim_engine import run_engine
+from app.modules.simulasi.sim_resolution import resolution_errors
 from app.modules.simulasi.sim_world import default_start_date
 from app.modules.simulasi.simulation_models import SimulationRun
 from app.modules.simulasi.simulation_result import build_result
@@ -190,6 +191,13 @@ def _validated(
             )
     if errors or outcome.params is None:
         raise ScenarioValidationError(errors)
+    # Resolusi diperiksa lagi pada dunia skenario, yang dapat berbeda dari isi snapshot (misalnya
+    # pemilik task menurut tanggal mulai simulasi).
+    rejected = resolution_errors(snapshot, scenario.situation, outcome.params, request.start_date)
+    if rejected:
+        raise ScenarioValidationError(
+            [(("parameters", "resolution"), message, "resolution_rejected") for message in rejected]
+        )
     return outcome.params.model_dump(mode="json"), outcome.params
 
 

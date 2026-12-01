@@ -143,7 +143,7 @@ class TestDssApi:
         assert sweep["ranked_candidates"] == len(ranked)
         current = next(c for c in sweep["candidates"] if c["is_current"])
         assert sweep["current_rank"] == current["rank"]
-        assert current["reason"].startswith("Ini skenario pilihan Anda, tanpa pengalihan task.")
+        assert current["reason"].startswith("Ini skenario pilihan Anda, tanpa resolusi.")
         assert all(c["reason"] for c in sweep["candidates"])
         for candidate in ranked:
             assert 0 <= candidate["score"] <= 1

@@ -536,11 +536,19 @@ function ActionCard({
   const isReassignment =
     taskIds.length > 0 && target !== null;
 
+  // Penolong (assist_task) membantu tanpa mengambil alih; pengalihan dapat kembali (cuti).
+  const isAssist = action.type === 'assist_task';
+
+  const returnOn =
+    typeof action.return_on === 'string'
+      ? action.return_on
+      : null;
+
   return (
     <article className="sd-action-card">
       <strong>
         {isReassignment
-          ? 'Pengalihan task'
+          ? isAssist ? 'Penolong task' : 'Pengalihan task'
           : `Tindakan ${index + 1}`}
       </strong>
 
@@ -548,7 +556,7 @@ function ActionCard({
         <>
           <div className="sd-action-tasks">
             <span className="sd-muted">
-              Task yang dialihkan ({taskIds.length})
+              {isAssist ? 'Task yang dibantu' : 'Task yang dialihkan'} ({taskIds.length})
             </span>
 
             <ul className="sd-action-task-list">
@@ -572,7 +580,7 @@ function ActionCard({
 
           <dl>
             <div>
-              <dt>Dialihkan kepada</dt>
+              <dt>{isAssist ? 'Dibantu oleh' : 'Dialihkan kepada'}</dt>
               <dd>{resourceLabel}</dd>
 
               {role && (
@@ -584,8 +592,15 @@ function ActionCard({
 
             {fromDate && (
               <div>
-                <dt>Mulai pengalihan</dt>
+                <dt>{isAssist ? 'Mulai membantu' : 'Mulai pengalihan'}</dt>
                 <dd>{formatDate(fromDate)}</dd>
+              </div>
+            )}
+
+            {returnOn && (
+              <div>
+                <dt>Kembali ke pemilik mulai</dt>
+                <dd>{formatDate(returnOn)}</dd>
               </div>
             )}
           </dl>

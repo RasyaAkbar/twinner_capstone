@@ -29,24 +29,25 @@ Semua langkah kecuali job dan API tidak menyentuh basis data, jadi dites tanpa P
 
 ## Lever per situasi
 
-Ada dua jenis lever. **Parameter**: keputusannya sudah menjadi parameter skenario; setiap kandidat adalah parameter pengguna dengan field lever diganti, lalu divalidasi ulang (`validate_parameters`). **Pengalihan**: keputusannya berupa pemindahan task ke anggota lain; parameter skenario tetap dan kandidat membawa respons `ReassignTasks` (lihat [SIMULATION_ENGINE.md › Respons DSS](SIMULATION_ENGINE.md#respons-dss-scrum-63)).
+Lever adalah keputusan yang sama dengan resolusi opsional skenario (`resolution`, lihat [SCENARIO_MANAGER.md](SCENARIO_MANAGER.md#resolusi-opsional)), jadi resolusi pilihan pengguna dibandingkan dengan resolusi lain dan dengan "tanpa resolusi". Ada dua jenis lever. **Parameter**: keputusannya berupa parameter skenario; setiap kandidat adalah parameter pengguna dengan nilai lever dipasang, lalu divalidasi ulang (`validate_parameters`). **Pengalihan**: keputusannya berupa pemindahan task atau penolong; kandidat membawa respons `ReassignTasks` atau `AssistTask` (lihat [SIMULATION_ENGINE.md › Respons](SIMULATION_ENGINE.md#respons-resolusi-dan-dss-scrum-63)) di atas skenario dengan `resolution` dikosongkan. Resolusi pengguna sendiri ditulis sebagai respons yang sama (`resolution_actions`), sehingga kandidat yang sama dengannya tidak diulang dan "tanpa resolusi" ikut dicoba.
 
 | Situasi | Lever | Kandidat | Dikecualikan (ditampilkan dengan alasan) |
 | --- | --- | --- | --- |
 | New Member | `mentor_resource_id` | tanpa mentor, lalu setiap anggota yang sudah bergabung pada `join_date` (`mentor_share` pengguna tetap) | rotasi keluar yang bertumpuk dengan onboarding; tidak hadir pada setiap hari kerja onboarding |
-| Critical Bug | `resource_id` | setiap anggota yang sudah bergabung pada tanggal mulai simulasi | tidak hadir pada setiap hari kerja periode perbaikan (`fixing_days` hari kerja pertama) |
-| Priority Change | `new_priority_rank` | peringkat 1 sampai jumlah proyek aktif (+1 bila proyeknya on hold) | peringkat sekarang proyek aktif |
-| Member Absence | pengganti | anggota pemegang peran task, mulai awal ketidakhadiran | anggota itu; anggota yang tidak hadir sepanjang periode ketidakhadiran |
+| Critical Bug | `resource_id` | setiap anggota yang sudah bergabung pada tanggal mulai simulasi; pemilik task terdampak pertama berarti tanpa resolusi | tidak hadir pada setiap hari kerja periode perbaikan (`fixing_days` hari kerja pertama) |
+| Priority Change tingkat proyek | `new_priority_rank` | peringkat 1 sampai jumlah proyek aktif (+1 bila proyeknya on hold) | peringkat sekarang proyek aktif |
+| Priority Change tingkat task | `replaced_task_ids` | tambah scope (tanpa task yang digantikan), lalu satu task terbuka proyek itu yang prioritasnya lebih rendah dari fitur yang masuk per kandidat (reshuffle); peran yang sama dengan fitur masuk lebih dulu | - |
+| Member Absence | pengganti | anggota pemegang peran task, mulai awal ketidakhadiran sampai periode berakhir (task kembali ke pemiliknya) | anggota itu; anggota yang tidak hadir sepanjang periode ketidakhadiran |
 | Member Rotation or Withdrawal | pengganti | anggota pemegang peran task yang dilepas, mulai `transfer_date` | anggota yang pindah atau keluar |
-| Task Overrun | pengganti | anggota pemegang peran task, untuk sisa pekerjaannya, mulai tanggal mulai simulasi | pemilik task |
-| Task Blocker | pengambil task independen | anggota pemegang peran task independen yang belum mulai | pemilik task terblokir |
+| Task Overrun | pengganti atau penolong | per anggota pemegang peran task: pengganti lalu penolong, mulai tanggal mulai simulasi | pemilik task |
+| Task Blocker | pengambil task independen, pengganti atau penolong task terblokir | anggota pemegang peran task independen yang belum mulai; lalu per anggota pemegang peran task terblokir: pengganti dan penolong | pemilik task terblokir |
 | Mid-sprint Change Request | pemilik task tambahan | anggota pemegang peran task `CR-001`, `CR-002`, ... mulai awal periode terdampak | - |
 
 - Kandidat pengalihan dibaca dari dunia skenario pengguna (setelah aturan situasinya), jadi pemilik task, task yang dilepas, dan ID task tambahan sama dengan yang disimulasikan.
 - Task yang dialihkan dikelompokkan menurut perannya; setiap kelompok punya kandidat sendiri, satu per anggota yang memegang peran itu (peran utama, atau peran sekunder bila `cross_role_capable`). Tidak ada perkalian antar kelompok, jadi jumlah kandidat tetap linier.
-- Tanpa `affected_task_ids`, Member Absence hanya mengalihkan task terbuka anggota itu yang sudah berjalan atau dapat dimulai sebelum ketidakhadirannya berakhir. Pengalihan berlaku sampai task selesai, jadi task yang jauh sesudahnya tidak ikut.
+- Tanpa `affected_task_ids`, Member Absence hanya mengalihkan task terbuka anggota itu yang sudah berjalan atau dapat dimulai sebelum ketidakhadirannya berakhir. Sesudah periode berakhir, task yang belum selesai kembali ke pemiliknya.
 - Calon pengganti sudah bergabung, belum keluar tim, dan masih mengerjakan proyek task pada tanggal pengalihan. Calon mentor dan perbaikan tidak disaring menurut perannya; kecocokan peran masuk penilaian.
-- Bila tidak ada yang dapat divariasikan (misalnya Task Blocker tanpa task independen yang belum mulai, atau Change Request yang hanya mengurangi task), sweep hanya berisi pilihan pengguna dan `no_lever` berisi alasannya.
+- Bila tidak ada yang dapat divariasikan (misalnya Change Request yang hanya mengurangi task), sweep hanya berisi pilihan pengguna dan `no_lever` berisi alasannya.
 - Kandidat diurutkan menurut relevansinya (kecocokan peran). Paling banyak `DSS_MAX_CANDIDATES` (bawaan 50, termasuk pilihan pengguna) yang disimulasikan; sisanya dihitung di `omitted_candidates` dan `truncated` menjadi true.
 
 ## Simulasi kandidat
@@ -69,8 +70,8 @@ Setiap kandidat yang berhasil disimulasikan, termasuk pilihan pengguna, dinilai 
 | `current_work` | dampak pada pekerjaan anggota itu sendiri: perubahan minggu berbeban berlebih, perubahan RLI mingguan tertinggi, dan keterlambatan task miliknya (hari kerja). Ketiganya dinormalisasi min-max di antara kandidat (dampak terkecil = 1) lalu dirata-rata |
 | `kpi_effect` | perbaikan setiap KPI terhadap pilihan pengguna dengan arah dan toleransinya (perubahan di dalam toleransi = 0), dinormalisasi min-max per KPI di antara kandidat, dirata-rata atas KPI yang berbeda antar kandidat. Nilai kosong: better = 1, worse = 0 |
 
-- Keadaan acuan `available_capacity` dan `current_work` adalah keadaan tanpa keterlibatan anggota itu: skenario pengguna untuk lever pengalihan, baseline untuk mentor dan perbaikan bug. Anggota pilihan pengguna dinilai dengan cara yang sama.
-- Kandidat tanpa anggota (tanpa mentor, tanpa pengalihan, Priority Change) hanya dinilai pada `kpi_effect`.
+- Keadaan acuan `available_capacity` dan `current_work` adalah keadaan tanpa keterlibatan anggota itu: skenario tanpa resolusi untuk lever pengalihan (skenario pengguna, atau kandidat "tanpa resolusi" bila pengguna memilih resolusi), baseline untuk mentor dan perbaikan bug. Anggota pilihan pengguna dinilai dengan cara yang sama. Periode pengganti selama cuti berakhir saat task kembali ke pemiliknya.
+- Kandidat tanpa anggota (tanpa mentor, tanpa resolusi, Priority Change) dan pilihan pengguna dengan beberapa anggota hanya dinilai pada `kpi_effect`.
 - Skor total = rata-rata berbobot kriteria yang berlaku. Bobot dari `DSS_WEIGHT_ROLE_MATCH`, `DSS_WEIGHT_AVAILABLE_CAPACITY`, `DSS_WEIGHT_CURRENT_WORK`, `DSS_WEIGHT_KPI_EFFECT` (bawaan 0.25 masing-masing (*)) dan disimpan di setiap sweep.
 - Bila skor sama, `kpi_effect` yang lebih besar didahulukan, lalu pilihan pengguna. DSS hanya mengusulkan perubahan yang benar-benar lebih baik.
 - `no_action_needed`: skenario pengguna tidak memperburuk Schedule Variance, peluang tepat waktu, Overload Flag, SOI, maupun Cascade Delay Impact dibandingkan baseline. Kandidat tetap dinilai dan ditampilkan.

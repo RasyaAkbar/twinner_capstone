@@ -274,7 +274,13 @@ class TestScenarioApi:
             client,
             name="Bug kritis",
             situation="critical_bug",
-            parameters={"severity": "critical", "fixing_days": 2, "resource_id": member},
+            # Bentuk lama: anggota yang memperbaiki di luar `resolution`.
+            parameters={
+                "severity": "critical",
+                "fixing_days": 2,
+                "resource_id": member,
+                "affected_task_ids": [task["task_id"]],
+            },
         )
 
         response = client.post(f"{SCENARIOS}/{scenario['scenario_id']}/save")
@@ -284,12 +290,12 @@ class TestScenarioApi:
         assert saved["status"] == "saved"
         assert saved["saved_at"] is not None
         assert saved["parameter_errors"] == []
-        # Nilai bawaan ikut disimpan supaya mesin simulasi tidak perlu menebak.
+        # Bentuk kanonis: nilai bawaan terisi dan anggota yang memperbaiki menjadi resolusi.
         assert saved["parameters"] == {
             "severity": "critical",
             "fixing_days": 2.0,
-            "resource_id": member,
-            "affected_task_ids": [],
+            "affected_task_ids": [task["task_id"]],
+            "resolution": {"resource_id": member},
         }
         listed = client.get(SCENARIOS, params={"status": "saved"}).json()
         assert [s["scenario_id"] for s in listed] == [scenario["scenario_id"]]

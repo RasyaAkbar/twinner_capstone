@@ -9,8 +9,8 @@ kandidat yang berhasil disimulasikan, paling banyak tiga kalimat:
 2. Apa yang dilakukan kandidat, dengan kalimat per situasi (`_ACTION`), dan dampaknya
    dibandingkan pilihan pengguna: jadwal peluncuran (Schedule Variance) lalu jumlah KPI yang
    membaik dan memburuk.
-3. Dampak pada pekerjaan anggota itu sendiri, dibandingkan keadaan acuan penilaian: pilihan
-   pengguna untuk lever pengalihan, baseline untuk lever parameter.
+3. Dampak pada pekerjaan anggota itu sendiri, dibandingkan keadaan acuan penilaian: skenario
+   tanpa resolusi untuk lever pengalihan, baseline untuk lever parameter.
 
 Pilihan pengguna sendiri dijelaskan terhadap baseline. Kandidat yang dikecualikan atau gagal
 disimulasikan hanya membawa alasannya.
@@ -34,6 +34,7 @@ from app.modules.dss.sweep_runner import CandidateRun, CandidateStatus, SweepRun
 from app.modules.dss.sweep_scoring import Criterion, Ranking, ScoredCandidate
 from app.modules.evaluasi.kpi_definitions import SCHEDULE_VARIANCE, KpiStatus
 from app.modules.simulasi.scenario_models import Situation
+from app.modules.simulasi.sim_actions import AssistTask
 from app.modules.simulasi.sim_calendar import EPS
 
 # Task yang disebut satu per satu dalam alasan; sisanya diringkas.
@@ -70,13 +71,48 @@ def _from(candidate: SweepCandidate) -> str:
     return min(action.from_date for action in candidate.actions).isoformat()
 
 
+def _assists(candidate: SweepCandidate) -> bool:
+    return any(isinstance(action, AssistTask) for action in candidate.actions)
+
+
+def _blocker(c: SweepCandidate, who: str) -> str:
+    if _assists(c):
+        return (
+            f"Bila {who} membantu task terblokir {_tasks(c)}, sehingga sisa blokir dan "
+            "pekerjaannya lebih singkat"
+        )
+    if c.actions and c.actions[0].task_ids == (c.parameters.get("task_id"),):
+        return f"Bila task terblokir {_tasks(c)} dialihkan ke {who}"
+    return f"Bila {who} mengambil task independen {_tasks(c)} selama blokir"
+
+
+def _priority(c: SweepCandidate, who: str) -> str:
+    if c.parameters.get("level") == "task":
+        if c.value is None:
+            return "Dengan tambah scope tanpa task yang digantikan"
+        return f"Bila {c.label} digantikan dan langsung dipending"
+    return f"Dengan {c.parameters['project_id']} di peringkat prioritas {c.value}"
+
+
+def _priority_choice(c: SweepCandidate, who: str) -> str:
+    if c.parameters.get("level") == "task":
+        if c.value is None:
+            return "dengan tambah scope tanpa task yang digantikan"
+        return f"dengan reshuffle yang menggantikan {c.label}"
+    return f"dengan {c.parameters['project_id']} di peringkat prioritas {c.value}"
+
+
+def _resolution_choice(c: SweepCandidate, who: str) -> str:
+    return f"dengan resolusi {c.label}" if c.actions else "tanpa resolusi"
+
+
 # Kalimat kandidat selain pilihan pengguna: (kandidat, nama anggota) -> awal kalimat.
 _ACTION: dict[Situation, Callable[[SweepCandidate, str], str]] = {
     Situation.CHANGE_REQUEST: lambda c, who: (
         f"Bila task tambahan {_tasks(c)} dikerjakan {who} mulai {_from(c)}"
     ),
     Situation.MEMBER_ABSENCE: lambda c, who: (
-        f"Bila {_tasks(c)} dialihkan ke {who} mulai {_from(c)}"
+        f"Bila {_tasks(c)} dialihkan ke {who} mulai {_from(c)} sampai pemiliknya kembali"
     ),
     Situation.NEW_MEMBER: lambda c, who: (
         f"Dengan {who} sebagai mentor" if c.value is not None else "Tanpa mentor"
@@ -84,13 +120,13 @@ _ACTION: dict[Situation, Callable[[SweepCandidate, str], str]] = {
     Situation.MEMBER_ROTATION: lambda c, who: (
         f"Bila task yang dilepas ({_tasks(c)}) dialihkan ke {who} mulai {_from(c)}"
     ),
-    Situation.TASK_OVERRUN: lambda c, who: f"Bila sisa pekerjaan {_tasks(c)} dialihkan ke {who}",
-    Situation.TASK_BLOCKER: lambda c, who: (
-        f"Bila {who} mengambil task independen {_tasks(c)} selama blokir"
+    Situation.TASK_OVERRUN: lambda c, who: (
+        f"Bila {who} membantu sisa pekerjaan {_tasks(c)}"
+        if _assists(c)
+        else f"Bila sisa pekerjaan {_tasks(c)} dialihkan ke {who}"
     ),
-    Situation.PRIORITY_CHANGE: lambda c, who: (
-        f"Dengan {c.parameters['project_id']} di peringkat prioritas {c.value}"
-    ),
+    Situation.TASK_BLOCKER: _blocker,
+    Situation.PRIORITY_CHANGE: _priority,
     Situation.CRITICAL_BUG: lambda c, who: f"Bila {who} yang memperbaiki bug",
 }
 
@@ -99,15 +135,14 @@ _CHOICE: dict[Situation, Callable[[SweepCandidate, str], str]] = {
     Situation.NEW_MEMBER: lambda c, who: (
         f"dengan {who} sebagai mentor" if c.value is not None else "tanpa mentor"
     ),
-    Situation.PRIORITY_CHANGE: lambda c, who: (
-        f"dengan {c.parameters['project_id']} di peringkat prioritas {c.value}"
-    ),
+    Situation.PRIORITY_CHANGE: _priority_choice,
     Situation.CRITICAL_BUG: lambda c, who: f"dengan {who} memperbaiki bug",
 }
 
 _PERIOD = {
     Situation.NEW_MEMBER: "selama onboarding",
     Situation.CRITICAL_BUG: "selama periode perbaikan",
+    Situation.MEMBER_ABSENCE: "sejak pengalihan sampai task selesai atau kembali ke pemiliknya",
 }
 
 
@@ -118,9 +153,13 @@ class _Writer:
     def __init__(self, sweep: SweepRun) -> None:
         lever = sweep.candidates.lever
         self.situation = lever.situation
+        self.kind = lever.kind
         assert sweep.current.side is not None
         self.world = sweep.current.side.world
-        self.reference = "pilihan Anda" if lever.kind == LeverKind.REASSIGNMENT else "baseline"
+        self.reference = "baseline"
+        if lever.kind == LeverKind.REASSIGNMENT:
+            resolved = bool(sweep.current.candidate.actions)
+            self.reference = "skenario tanpa resolusi" if resolved else "pilihan Anda"
 
     def reason(self, scored: ScoredCandidate) -> str:
         candidate = scored.result.candidate
@@ -129,7 +168,7 @@ class _Writer:
         who = f"{member.name} ({member.resource_id})" if member else candidate.label
         sentences: list[str] = []
         if candidate.is_current:
-            choice = _CHOICE.get(self.situation, lambda c, w: "tanpa pengalihan task")
+            choice = _CHOICE.get(self.situation, _resolution_choice)
             sentences.append(f"Ini skenario pilihan Anda, {choice(candidate, who)}.")
         if member is not None:
             sentences.append(self._member(scored, who))
@@ -150,6 +189,8 @@ class _Writer:
         if capacity.score is not None:
             facts = capacity.facts
             period = _PERIOD.get(self.situation, "sejak pengalihan sampai task selesai")
+            if _assists(scored.result.candidate):
+                period = "sejak bantuan dimulai sampai task selesai"
             text += (
                 f"{';' if role.score is not None else ':'} kapasitas kosongnya "
                 f"{_num(facts['available_days'])} dari {facts['working_days']} hari kerja {period} "
@@ -171,7 +212,11 @@ class _Writer:
         return role.name if role is not None else role_id
 
     def _effect(self, scored: ScoredCandidate, who: str) -> str:
-        action = _ACTION[self.situation](scored.result.candidate, who)
+        candidate = scored.result.candidate
+        if self.kind == LeverKind.REASSIGNMENT and not candidate.actions:
+            action = "Tanpa resolusi"
+        else:
+            action = _ACTION[self.situation](candidate, who)
         items = scored.result.vs_current
         schedule = _schedule(items, "sama dengan pilihan Anda", "pada pilihan Anda")
         facts = scored.criteria[Criterion.KPI_EFFECT].facts

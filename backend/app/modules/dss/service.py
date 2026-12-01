@@ -15,7 +15,7 @@ from app.modules.dss.schemas import (
     SweepSummary,
 )
 from app.modules.dss.sweep_job import SweepScheduler, job_sessions
-from app.modules.dss.sweep_levers import LEVERS
+from app.modules.dss.sweep_levers import lever_named
 from app.modules.simulasi.scenario_models import Scenario, Situation
 from app.modules.simulasi.scenario_schemas import ScenarioSummary
 from app.modules.simulasi.scenario_service import ScenarioNotFoundError
@@ -166,7 +166,7 @@ def _summary(sweep: DssSweep) -> SweepSummary:
         run_id=sweep.run_id,
         situation=Situation(sweep.situation),
         lever=sweep.lever,
-        lever_label=LEVERS[Situation(sweep.situation)].label,
+        lever_label=lever_named(sweep.situation, sweep.lever).label,
         status=SweepStatus(sweep.status),
         total_candidates=sweep.total_candidates,
         completed_candidates=sweep.completed_candidates,

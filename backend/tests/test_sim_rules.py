@@ -66,7 +66,7 @@ VALID_PARAMS = {
             {"task_name": "Ekspor laporan", "required_role_id": "ROLE-BE", "estimated_days": 2}
         ],
         "removed_task_ids": ["TSK-0003"],
-        "affected_period": {"start": "2026-01-05", "end": "2026-01-09"},
+        "affected_start": "2026-01-05",
         "target_date": "2026-01-23",
     },
     Situation.MEMBER_ABSENCE: {

@@ -133,6 +133,45 @@ class TestSimulationApi:
         assert not_simulated.json()["detail"]["type"] == "not_simulated"
         assert "belum disimulasikan" in not_simulated.json()["detail"]["msg"]
 
+    def test_run_applies_the_optional_resolution(self, client, baseline):
+        params = active_overrun(baseline)
+        task = next(t for t in baseline["tasks"] if t["task_id"] == params["task_id"])
+        owners = {
+            a["resource_id"] for a in baseline["assignments"] if a["task_id"] == task["task_id"]
+        }
+        role = task["required_role_id"]
+        members = baseline["resources"]
+        replacement = next(
+            r["resource_id"]
+            for r in members
+            if r["primary_role_id"] == role and r["resource_id"] not in owners
+        )
+        outsider = next(
+            r["resource_id"]
+            for r in members
+            if r["primary_role_id"] != role and role not in (r["secondary_role_ids"] or "")
+        )
+        resolution = {"mode": "replacement", "resource_id": replacement}
+        scenario = create(client, parameters={**params, "resolution": resolution})
+
+        response = run(client, scenario["scenario_id"], mode="run_only")
+
+        assert response.status_code == 200, response.text
+        result = response.json()
+        overrun = next(t for t in result["tasks"] if t["task_id"] == task["task_id"])
+        assert overrun["scenario"]["owner"] == replacement
+        assert any(note.startswith("Respons:") for note in result["notes"])
+
+        # Resolusi yang diisi harus lengkap dan anggotanya memegang peran task.
+        rejected = run(
+            client,
+            scenario["scenario_id"],
+            mode="run_only",
+            parameters={**params, "resolution": {"mode": "helper", "resource_id": outsider}},
+        )
+        assert rejected.status_code == 422
+        assert ["body", "parameters", "resolution", "resource_id"] in locs(rejected)
+
     def test_run_and_save_stores_the_scenario_then_the_result(self, client, baseline):
         params = active_overrun(baseline)
         scenario = create(client, parameters=params)

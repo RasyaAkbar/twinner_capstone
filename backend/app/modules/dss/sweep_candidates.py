@@ -3,10 +3,13 @@
 `build_candidates` menyusun kandidat sweep untuk satu skenario yang sudah disimulasikan:
 
 1. Parameter skenario pengguna divalidasi penuh terhadap snapshot-nya dan menjadi kandidat
-   acuan (`is_current`), selalu di urutan pertama. Hasil sweep dibandingkan dengannya.
-2. Generator lever situasinya (`sweep_levers.LEVERS`) mengusulkan nilai lain. Nilai yang sama
-   dengan pilihan pengguna, atau yang sudah diusulkan sebelumnya, dilewati. Bila skenario tidak
-   punya nilai lain untuk dicoba (`NoLeverError`), alasannya dicatat di `no_lever`.
+   acuan (`is_current`), selalu di urutan pertama. Hasil sweep dibandingkan dengannya. Untuk
+   lever pengalihan, resolusi pengguna ditulis sebagai responsnya (`resolution_actions`) dengan
+   `resolution` dikosongkan; simulasinya sama dengan simulasi tersimpan.
+2. Generator lever situasinya (`sweep_levers.lever_for`) mengusulkan nilai lain. Nilai yang sama
+   dengan pilihan pengguna, atau yang sudah diusulkan sebelumnya, dilewati. Untuk lever
+   pengalihan, "tanpa resolusi" selalu ikut dicoba. Bila skenario tidak punya nilai lain untuk
+   dicoba (`NoLeverError`), alasannya dicatat di `no_lever`.
 3. Kandidat lever parameter divalidasi ulang dengan `validate_parameters`. Kandidat yang tidak
    lolos, atau yang ditolak generatornya, dicatat sebagai dikecualikan beserta alasannya dan
    tidak disimulasikan.
@@ -20,19 +23,21 @@ Modul ini tidak menyentuh basis data.
 """
 
 import copy
+import itertools
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
 from app.modules.dss.sweep_levers import (
-    LEVERS,
     LeverContext,
     LeverKind,
     LeverOption,
     LeverSpec,
     LeverValue,
     NoLeverError,
+    action_label,
+    lever_for,
 )
 from app.modules.simulasi.scenario_models import Situation
 from app.modules.simulasi.scenario_params import (
@@ -41,6 +46,7 @@ from app.modules.simulasi.scenario_params import (
     validate_parameters,
 )
 from app.modules.simulasi.sim_actions import ResponseAction
+from app.modules.simulasi.sim_resolution import resolution_actions
 from app.modules.simulasi.sim_rules import apply_scenario
 from app.modules.simulasi.sim_world import build_world
 from app.modules.simulasi.snapshot_schemas import BaselineSnapshotData
@@ -133,35 +139,50 @@ def build_candidates(
     """
     if max_candidates < 1:
         raise ValueError("max_candidates paling sedikit 1 (pilihan pengguna)")
-    spec = LEVERS[Situation(situation)]
+    spec = lever_for(situation, parameters)
     index = BaselineIndex.build(snapshot)
     outcome = validate_parameters(spec.situation, parameters, index)
     if outcome.params is None or not outcome.ok:
         raise SweepReferenceError(outcome.errors)
-    reference = outcome.params.model_dump(mode="json")
+    params = outcome.params
+    reference = params.model_dump(mode="json")
     world = build_world(snapshot, start_date)
+    scenario = apply_scenario(world, spec.situation, params).world
     context = LeverContext(
-        index=index,
-        start_date=world.start_date,
-        holidays=world.holidays,
-        scenario=apply_scenario(world, spec.situation, outcome.params).world,
+        index=index, start_date=world.start_date, holidays=world.holidays, scenario=scenario
     )
 
-    current_value = spec.current_value(outcome.params)
+    options = spec.options(params, context)
+    if spec.kind == LeverKind.REASSIGNMENT:
+        # Resolusi pengguna menjadi respons di atas skenario tanpa resolusi, seperti kandidat lain.
+        reference = {**reference, "resolution": None}
+        actions = resolution_actions(spec.situation, params, scenario)
+        members = list(dict.fromkeys(action.to_resource_id for action in actions))
+        chosen = LeverOption(
+            ", ".join(members) if members else None,
+            actions=actions,
+            label="; ".join(action_label(spec.situation, a, params, scenario) for a in actions)
+            or None,
+        )
+        options = itertools.chain([LeverOption(None)], options)
+    else:
+        chosen = spec.current_option(params, context)
+
     current = SweepCandidate(
         spec.situation,
         spec.lever,
-        current_value,
-        spec.describe(current_value, index),
+        chosen.value,
+        chosen.label or spec.describe(chosen.value, index),
         copy.deepcopy(reference),
+        chosen.actions,
         is_current=True,
     )
-    seen: set[tuple[LeverValue, tuple[ResponseAction, ...]]] = {(current_value, ())}
+    seen: set[tuple[LeverValue, tuple[ResponseAction, ...]]] = {(chosen.value, chosen.actions)}
     eligible: list[SweepCandidate] = []
     excluded: list[SweepCandidate] = []
     no_lever = None
     try:
-        for option in spec.options(outcome.params, context):
+        for option in options:
             key = (option.value, option.actions)
             if key in seen:
                 continue
@@ -188,16 +209,16 @@ def _candidate(
     if spec.kind == LeverKind.PARAMETER:
         if option.actions:
             raise ValueError(f"Lever parameter {spec.lever} tidak membawa respons")
+        spec.set_value(parameters, option.value)
         parameters.update(option.changes)
-        parameters[spec.lever] = option.value
         if reason is None:
             outcome = validate_parameters(spec.situation, parameters, index)
             if outcome.params is not None and outcome.ok:
                 parameters = outcome.params.model_dump(mode="json")
             else:
                 reason = "; ".join(error.message for error in outcome.errors)
-    elif option.changes or (not option.actions and reason is None):
-        # Parameter skenario tetap; tanpa respons, kandidat ini sama dengan pilihan pengguna.
+    elif option.changes or (not option.actions and option.value is not None and reason is None):
+        # Parameter skenario tetap; hanya "tanpa resolusi" yang boleh tanpa respons.
         raise ValueError(f"Opsi lever pengalihan {spec.lever} harus membawa respons saja")
     return SweepCandidate(
         spec.situation,

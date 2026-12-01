@@ -1,6 +1,6 @@
 import type { ReportData } from './reportData';
 import type { KpiResult } from '../simulasi/simulationTypes';
-import { FIELD_LABELS, SITUATION_LABELS } from '../simulasi/situations';
+import { FIELD_LABELS, SITUATION_LABELS, VALUE_LABELS } from '../simulasi/situations';
 import { formatDate, formatDateTime, formatSource, formatScore } from '../dss/scenario/format';
 
 const number = (v: number) => new Intl.NumberFormat('id-ID', { maximumFractionDigits: 3 }).format(v);
@@ -17,7 +17,7 @@ function ParameterValue({ value, names }: { value: unknown; names: Map<string, s
   if (typeof value === 'string') {
     if (names.has(value)) return <>{names.get(value)} ({value})</>;
     if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return <>{formatDate(value)}</>;
-    if (value === 'planned_leave') return <>Cuti terencana</>;
+    if (value in VALUE_LABELS) return <>{VALUE_LABELS[value]}</>;
   }
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     const range = value as Record<string, unknown>;

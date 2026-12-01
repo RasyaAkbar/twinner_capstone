@@ -12,9 +12,18 @@ import {
   createInitialValue,
   getFieldLabel,
   getValueLabel,
+  isFieldVisible,
+  isConditionallyRequired,
+  resetHiddenFields,
+  FIELD_HINTS,
+  RESOLUTION_HINTS,
 } from './situations';
 
-import { getBaselineOptions, withOriginalTaskEstimate } from './baselineOptions';
+import {
+  getAddedTaskOwners,
+  getBaselineOptions,
+  withOriginalTaskEstimate,
+} from './baselineOptions';
 import { getFieldErrors, type FieldErrors } from './validation';
 
 import './scenarioForm.css';
@@ -43,6 +52,21 @@ export function ScenarioForm({
 }: Props) {
   const schema = situation.parameters_schema;
   const root = resolveSchema(schema, schema);
+  const resolutionSchema = root.properties?.resolution;
+  const fields = Object.entries(root.properties ?? {}).filter(
+    ([key]) =>
+      key !== 'resolution' &&
+      isFieldVisible(situation.situation, key, draft.parameters),
+  );
+
+  function update(parameters: Parameters) {
+    onChange({
+      ...draft,
+      parameters: withOriginalTaskEstimate(
+        baseline, situation.situation, parameters,
+      ),
+    });
+  }
 
   return (
     <fieldset className="sim-form-fields" disabled={disabled}>
@@ -72,7 +96,7 @@ export function ScenarioForm({
             wide
           />
 
-          {Object.entries(root.properties ?? {}).map(
+          {fields.map(
             ([key, field]) => (
               <ParameterField
                 key={key}
@@ -84,13 +108,23 @@ export function ScenarioForm({
                 situation={situation}
                 parameters={draft.parameters}
                 value={draft.parameters[key]}
-                required={root.required?.includes(key)}
+                required={
+                  root.required?.includes(key) ||
+                  isConditionallyRequired(situation.situation, key, draft.parameters)
+                }
                 errors={errors}
                 onChange={(value) => {
-                  const parameters = {
-                    ...draft.parameters,
-                    [key]: value,
-                  };
+                  let parameters: Parameters = resetHiddenFields(
+                    situation.situation,
+                    key,
+                    { ...draft.parameters, [key]: value },
+                  );
+
+                  if (key === 'added_tasks') {
+                    parameters = withAlignedOwners(
+                      draft.parameters, parameters,
+                    );
+                  }
 
                   // Clear dependent selections.
                   if (key === 'project_id') {
@@ -100,6 +134,8 @@ export function ScenarioForm({
 
                     if (situation.situation === 'priority_change') {
                       parameters.affected_task_ids = [];
+                      parameters.reprioritized_tasks = [];
+                      parameters.replaced_task_ids = [];
                     }
                   }
 
@@ -133,15 +169,24 @@ export function ScenarioForm({
                     parameters.independent_task_ids = [];
                   }
 
-                  onChange({
-                    ...draft,
-                    parameters: withOriginalTaskEstimate(
-                      baseline, situation.situation, parameters,
-                    ),
-                  });
+                  update(parameters);
                 }}
               />
             ),
+          )}
+
+          {resolutionSchema && (
+            <ResolutionSection
+              schema={resolutionSchema}
+              rootSchema={schema}
+              baseline={baseline}
+              situation={situation}
+              parameters={draft.parameters}
+              errors={errors}
+              onChange={(resolution) =>
+                update({ ...draft.parameters, resolution })
+              }
+            />
           )}
 
           <ErrorMessages messages={errors._form ?? []} />
@@ -149,6 +194,188 @@ export function ScenarioForm({
       </div>
     </fieldset>
   );
+}
+
+/** Keep one owner per added task (CR resolution) when tasks are added or removed. */
+function withAlignedOwners(before: Parameters, after: Parameters): Parameters {
+  const resolution = after.resolution;
+  if (!resolution || typeof resolution !== 'object') return after;
+  const owners = (resolution as Parameters).added_task_owner_ids;
+  if (!Array.isArray(owners)) return after;
+
+  const previous = Array.isArray(before.added_tasks) ? before.added_tasks : [];
+  const next = Array.isArray(after.added_tasks) ? after.added_tasks : [];
+  const aligned = [...owners];
+  if (next.length < previous.length) {
+    const removed = previous.findIndex((item, index) => next[index] !== item);
+    aligned.splice(removed === -1 ? next.length : removed, previous.length - next.length);
+  }
+  while (aligned.length < next.length) aligned.push(null);
+  aligned.length = next.length;
+  return {
+    ...after,
+    resolution: { ...(resolution as Parameters), added_task_owner_ids: aligned },
+  };
+}
+
+type ResolutionProps = {
+  schema: ParameterSchema;
+  rootSchema: ParameterSchema;
+  baseline: Baseline;
+  situation: SituationInfo;
+  parameters: Parameters;
+  errors: FieldErrors;
+  onChange: (value: Parameters | null) => void;
+};
+
+/**
+ * Optional resolution: off sends `resolution: null`. When switched on, its own required
+ * fields must be filled, like any other parameter.
+ */
+function ResolutionSection({
+  schema,
+  rootSchema,
+  baseline,
+  situation,
+  parameters,
+  errors,
+  onChange,
+}: ResolutionProps) {
+  const id = useId();
+  const value = parameters.resolution;
+  const enabled = value !== null && typeof value === 'object' && !Array.isArray(value);
+  const current = enabled ? (value as Parameters) : {};
+  const resolved = resolveSchema(schema, rootSchema);
+  const hint = RESOLUTION_HINTS[situation.situation];
+
+  function initial(): Parameters {
+    const empty = createInitialValue(
+      { ...resolved, default: undefined },
+      rootSchema,
+    ) as Parameters;
+    if (situation.situation === 'change_request') {
+      const added = Array.isArray(parameters.added_tasks) ? parameters.added_tasks : [];
+      empty.added_task_owner_ids = added.map(() => null);
+    }
+    return empty;
+  }
+
+  return (
+    <fieldset className="field-wide sim-subform sim-resolution">
+      <legend>Resolusi <small>opsional</small></legend>
+
+      {hint && <small className="sim-field-hint">{hint}</small>}
+
+      <label className="field-check field-toggle sim-resolution-toggle" htmlFor={id}>
+        <input
+          id={id}
+          type="checkbox"
+          checked={enabled}
+          onChange={(e) => onChange(e.target.checked ? initial() : null)}
+        />
+        <span>Gunakan resolusi</span>
+      </label>
+
+      {enabled && (
+        <div className="form-grid">
+          {situation.situation === 'change_request' ? (
+            <AddedTaskOwners
+              baseline={baseline}
+              parameters={parameters}
+              owners={current.added_task_owner_ids}
+              errors={errors}
+              onChange={(owners) =>
+                onChange({ ...current, added_task_owner_ids: owners })
+              }
+            />
+          ) : (
+            Object.entries(resolved.properties ?? {}).map(([key, child]) => (
+              <ParameterField
+                key={key}
+                fieldKey={key}
+                path={`resolution.${key}`}
+                schema={child}
+                rootSchema={rootSchema}
+                baseline={baseline}
+                situation={situation}
+                parameters={parameters}
+                value={current[key]}
+                required={resolved.required?.includes(key)}
+                errors={errors}
+                onChange={(next) => onChange({ ...current, [key]: next })}
+              />
+            ))
+          )}
+        </div>
+      )}
+
+      <ErrorMessages messages={getFieldErrors(errors, 'resolution')} />
+    </fieldset>
+  );
+}
+
+function AddedTaskOwners({
+  baseline,
+  parameters,
+  owners,
+  errors,
+  onChange,
+}: {
+  baseline: Baseline;
+  parameters: Parameters;
+  owners: unknown;
+  errors: FieldErrors;
+  onChange: (owners: Array<string | null>) => void;
+}) {
+  const rows = getAddedTaskOwners(baseline, parameters);
+  const values = rows.map((_, index) => {
+    const owner = Array.isArray(owners) ? owners[index] : null;
+    return typeof owner === 'string' ? owner : null;
+  });
+  const path = 'resolution.added_task_owner_ids';
+
+  if (!rows.length) {
+    return (
+      <small className="field-wide sim-field-hint">
+        Tambahkan task pada daftar task yang ditambahkan untuk memilih pemiliknya.
+      </small>
+    );
+  }
+
+  return (
+    <>
+      {rows.map((row, index) => (
+        <label className="field" key={index}>
+          <span>{row.label} *</span>
+          <select
+            value={values[index] ?? ''}
+            aria-invalid={getFieldErrors(errors, `${path}.${index}`).length > 0}
+            onChange={(e) =>
+              onChange(values.map((v, i) => (i === index ? e.target.value || null : v)))
+            }
+          >
+            <option value="">Pilih pemilik</option>
+            {row.options.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          {row.options.length === 0 && (
+            <small>Isi peran task untuk melihat anggota yang memegangnya.</small>
+          )}
+          <ErrorMessages messages={getFieldErrors(errors, `${path}.${index}`)} />
+        </label>
+      ))}
+      <div className="field-wide">
+        <ErrorMessages messages={getFieldErrors(errors, path)} />
+      </div>
+    </>
+  );
+}
+
+function FieldHint({ text }: { text?: string }) {
+  return text ? <small className="sim-field-hint">{text}</small> : null;
 }
 
 type FieldProps = {
@@ -229,14 +456,16 @@ function ParameterField(props: FieldProps) {
 
   const inputId = useId();
   const schema = resolveSchema(props.schema, rootSchema);
-  const label = getFieldLabel(fieldKey);
+  const label = getFieldLabel(fieldKey, path, situation.situation);
   const messages = getFieldErrors(errors, path);
+  const hint = FIELD_HINTS[situation.situation]?.[path];
 
   const options = getBaselineOptions(
     fieldKey,
     baseline,
     situation.situation,
     parameters,
+    path,
   );
 
   const textValue =
@@ -279,6 +508,8 @@ function ParameterField(props: FieldProps) {
           {label}{required ? ' *' : ''}
         </legend>
 
+        <FieldHint text={hint} />
+
         <div className="form-grid">
           {Object.entries(schema.properties ?? {}).map(
             ([key, child]) => (
@@ -318,6 +549,8 @@ function ParameterField(props: FieldProps) {
           <legend>
             {label}{required ? ' *' : ''}
           </legend>
+
+          <FieldHint text={hint} />
 
           <small className="sim-selection-count">
             {values.length} dipilih
@@ -500,6 +733,7 @@ function ParameterField(props: FieldProps) {
           <small>Tidak ada pilihan yang tersedia.</small>
         )}
 
+        <FieldHint text={hint} />
         <ErrorMessages messages={messages} />
       </label>
     );
@@ -567,6 +801,7 @@ function ParameterField(props: FieldProps) {
         }}
       />
 
+      <FieldHint text={hint} />
       <ErrorMessages messages={messages} />
     </label>
   );

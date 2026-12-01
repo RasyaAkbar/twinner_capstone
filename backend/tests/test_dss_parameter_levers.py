@@ -23,7 +23,16 @@ from app.modules.dss.sweep_candidates import build_candidates
 from app.modules.dss.sweep_levers import LEVERS, fixer_options, mentor_options, rank_options
 from app.modules.simulasi.scenario_models import Situation
 from app.modules.simulasi.scenario_params import BaselineIndex, validate_parameters
-from tests.sim_fixtures import START, absence, holiday, project, resource, snapshot, task
+from tests.sim_fixtures import (
+    START,
+    absence,
+    assignment,
+    holiday,
+    project,
+    resource,
+    snapshot,
+    task,
+)
 
 BASELINE = snapshot(
     projects=[
@@ -110,10 +119,12 @@ def test_mentor_candidates():
         ),
     ]
     by_value = {c.value: c for c in result.candidates}
-    # Mentor lain memakai bagian waktu mentor pengguna; tanpa mentor mengosongkannya.
-    assert by_value["RES-001"].parameters["mentor_share"] == 0.3
-    assert by_value[None].parameters["mentor_resource_id"] is None
-    assert by_value[None].parameters["mentor_share"] is None
+    # Mentor lain memakai bagian waktu mentor pengguna; tanpa mentor mengosongkan resolusinya.
+    assert by_value["RES-001"].parameters["resolution"] == {
+        "mentor_resource_id": "RES-001",
+        "mentor_share": 0.3,
+    }
+    assert by_value[None].parameters["resolution"] is None
     assert by_value[None].label == "Tanpa mentor"
 
 
@@ -125,7 +136,7 @@ def test_mentor_candidates_when_user_chose_no_mentor():
     assert [c.value for c in result.eligible] == [None, "RES-001", "RES-003", "RES-002", "RES-007"]
     assert result.current.label == "Tanpa mentor"
     # Bagian waktu mentor pengguna kosong, jadi mesin memakai bawaan 20%.
-    assert result.candidates[1].parameters["mentor_share"] is None
+    assert result.candidates[1].parameters["resolution"]["mentor_share"] is None
 
 
 # --- Critical Bug: anggota yang memperbaiki ----------------------------------------------------
@@ -153,8 +164,28 @@ def test_fixer_candidates():
             "sudden_leave 2026-01-05 s.d. 2026-01-07",
         ),
     ]
-    assert result.candidates[1].parameters["resource_id"] == "RES-005"
+    assert result.candidates[1].parameters["resolution"] == {"resource_id": "RES-005"}
     assert result.candidates[1].parameters["fixing_days"] == 2.5
+
+
+def test_fixer_without_resolution_is_the_task_owner():
+    """Tanpa resolusi pemilik task memperbaiki; opsi pemiliknya mengosongkan resolusi."""
+    baseline = snapshot(
+        projects=[project("PRJ-001")],
+        resources=[resource("RES-001"), resource("RES-002")],
+        tasks=[task("TSK-0001", 3)],
+        assignments=[assignment("ASG-0001", "TSK-0001", "RES-002")],
+    )
+    params = {"severity": "high", "fixing_days": 2, "affected_task_ids": ["TSK-0001"]}
+
+    result = build_candidates(Situation.CRITICAL_BUG, params, baseline, start_date=START)
+
+    assert [(c.value, c.label, c.is_current) for c in result.candidates] == [
+        ("RES-002", "Anggota RES-002 (RES-002), pemilik task", True),
+        ("RES-001", "Anggota RES-001 (RES-001)", False),
+    ]
+    assert result.current.parameters["resolution"] is None
+    assert result.candidates[1].parameters["resolution"] == {"resource_id": "RES-001"}
 
 
 def test_fixing_period_follows_fixing_days():

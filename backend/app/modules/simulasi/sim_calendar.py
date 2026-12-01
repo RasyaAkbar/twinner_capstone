@@ -15,6 +15,9 @@ Untuk setiap anggota dan setiap hari kerja mulai `start_date`, kalender menghitu
 - `free` = `capacity` x (1 - `non_project` - `mentoring`), paling kecil 0: kapasitas yang
   tersisa untuk task proyek.
 
+`pauses` mencatat sampai kapan task terdampak Critical Bug berhenti: hari kerja terakhir item
+perbaikannya terpakai, atau hari terakhir kalender bila perbaikan tidak selesai di dalamnya.
+
 Kalender tidak bergantung pada effort task, jadi satu kalender dipakai ulang oleh semua
 replikasi Monte Carlo dunia yang sama.
 """
@@ -72,6 +75,8 @@ class CapacityCalendar:
             day += ONE_DAY
         self.index = {day: i for i, day in enumerate(self.days)}
         self.members: dict[str, list[DayCapacity]] = {}
+        # task_id -> hari terakhir task berhenti menunggu perbaikan bug.
+        self.pauses: dict[str, date] = {}
 
         absences: dict[str, list] = {}
         for absence in world.absences:
@@ -105,7 +110,11 @@ class CapacityCalendar:
         for resource_id, flags in availability.items():
             non_project = [0.0] * len(self.days)
             for item in items.get(resource_id, []):
-                self._spread(item, flags, non_project)
+                finish = self._spread(item, flags, non_project)
+                if item.pauses:
+                    until = finish or (self.days[-1] if self.days else self.start)
+                    for task_id in item.pauses:
+                        self.pauses[task_id] = max(self.pauses.get(task_id, until), until)
             shares = mentoring.get(resource_id)
             reference = world.resources[resource_id].capacity_reference
             row: list[DayCapacity] = []
@@ -178,19 +187,24 @@ class CapacityCalendar:
         item: NonProjectItem,
         flags: list[tuple[float, str | None, bool | None]],
         non_project: list[float],
-    ) -> None:
+    ) -> date | None:
+        """Sebarkan item ke hari kerja anggota; kembalikan hari item selesai (None: tidak
+        selesai di dalam kalender)."""
         first = self.first_index(max(item.start, self.start))
         if item.end is not None:
             last = self.first_index(item.end + ONE_DAY)
             for i in range(first, last):
                 if flags[i][0] > EPS:
                     non_project[i] += item.share
-            return
+            return item.end
         remaining = item.working_days or 0.0
         i = first
+        finish = None
         while remaining > EPS and i < len(self.days):
             if flags[i][0] > EPS:
                 portion = min(1.0, remaining)
                 non_project[i] += item.share * portion
                 remaining -= portion
+                finish = self.days[i]
             i += 1
+        return finish if remaining <= EPS else None

@@ -2,7 +2,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type { ReportData } from './reportData';
 import type { KpiResult } from '../simulasi/simulationTypes';
-import { FIELD_LABELS, SITUATION_LABELS } from '../simulasi/situations';
+import { FIELD_LABELS, SITUATION_LABELS, VALUE_LABELS } from '../simulasi/situations';
 import { formatDate, formatDateTime, formatSource, formatScore } from '../dss/scenario/format';
 
 export type ExportMode = 'summary' | 'full';
@@ -70,7 +70,7 @@ export function downloadReportPdf(data: ReportData, mode: ExportMode) {
     if (typeof v === 'string') {
       if (names.has(v)) return `${names.get(v)} (${v})`;
       if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return formatDate(v);
-      if (v === 'planned_leave') return 'Cuti terencana';
+      if (v in VALUE_LABELS) return VALUE_LABELS[v];
     }
     return typeof v === 'boolean' ? v ? 'Ya' : 'Tidak' : typeof v === 'number' ? num(v) : String(v);
   }

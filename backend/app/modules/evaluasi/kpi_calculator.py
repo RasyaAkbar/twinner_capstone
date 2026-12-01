@@ -447,10 +447,6 @@ def waiting_days(output: SimulationOutput) -> dict[str, set[date]]:
         """Hari kerja kalender `start` <= hari < `end`."""
         return calendar.days[calendar.first_index(start) : calendar.first_index(end)]
 
-    def first_working_days(start: date, count: int, end: date) -> list[date]:
-        i = calendar.first_index(start)
-        return [day for day in calendar.days[i : i + count] if day < end]
-
     for task in world.tasks.values():
         owner = task.owner
         outcome = schedule.tasks.get(task.task_id)
@@ -458,17 +454,17 @@ def waiting_days(output: SimulationOutput) -> dict[str, set[date]]:
             continue
         if outcome.state not in OPEN_STATES:
             continue
+        # Hari tertahan blocker yang dicatat penjadwal (penolong dapat mempersingkatnya).
+        blocked = schedule.blocked.get(task.task_id, [])
         if task.started:
-            if task.block_days > 0:
-                end = (outcome.finish + ONE_DAY) if outcome.finish else after_until
-                waiting[owner].update(first_working_days(world.start_date, task.block_days, end))
+            end = (outcome.finish + ONE_DAY) if outcome.finish else after_until
+            waiting[owner].update(day for day in blocked if day < end)
             continue
         end = outcome.start or after_until
         due = next_working_day(max(world.earliest(task), world.start_date), world.holidays)
         ready = outcome.dependency_ready
         waiting[owner].update(working_days(due, min(ready or end, end)))
-        if task.block_days > 0 and ready is not None:
-            waiting[owner].update(first_working_days(max(due, ready), task.block_days, end))
+        waiting[owner].update(day for day in blocked if day < end)
     return waiting
 
 

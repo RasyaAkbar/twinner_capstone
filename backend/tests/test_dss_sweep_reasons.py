@@ -53,17 +53,19 @@ def test_absence_reasons():
 
     assert text["RES-002"] == (
         "Anggota RES-002 (RES-002) sesuai peran ROLE-BE; kapasitas kosongnya 4 dari 4 hari kerja "
-        "sejak pengalihan sampai task selesai (2026-01-05 s.d. 2026-01-08). Bila TSK-0001 "
-        "dialihkan ke Anggota RES-002 (RES-002) mulai 2026-01-05, peluncuran 1 hari kerja sebelum "
-        "target, dibandingkan terlambat 4 hari kerja dari target pada pilihan Anda; "
+        "sejak pengalihan sampai task selesai atau kembali ke pemiliknya (2026-01-05 s.d. "
+        "2026-01-08). Bila TSK-0001 dialihkan ke Anggota RES-002 (RES-002) mulai 2026-01-05 "
+        "sampai pemiliknya kembali, peluncuran 1 hari kerja sebelum target, dibandingkan "
+        "terlambat 4 hari kerja dari target pada pilihan Anda; "
         f"{counts(facts['RES-002'])}. Dampak pada pekerjaan Anggota RES-002 (RES-002) sendiri "
         "dibandingkan pilihan Anda: RLI mingguan tertingginya naik 1."
     )
     assert text["RES-003"] == (
         "Anggota RES-003 (RES-003) sesuai peran ROLE-BE; kapasitas kosongnya 1 dari 4 hari kerja "
-        "sejak pengalihan sampai task selesai (2026-01-05 s.d. 2026-01-08). Bila TSK-0001 "
-        "dialihkan ke Anggota RES-003 (RES-003) mulai 2026-01-05, peluncuran terlambat 2 hari "
-        "kerja dari target, dibandingkan terlambat 4 hari kerja dari target pada pilihan Anda; "
+        "sejak pengalihan sampai task selesai atau kembali ke pemiliknya (2026-01-05 s.d. "
+        "2026-01-08). Bila TSK-0001 dialihkan ke Anggota RES-003 (RES-003) mulai 2026-01-05 "
+        "sampai pemiliknya kembali, peluncuran terlambat 2 hari kerja dari target, dibandingkan "
+        "terlambat 4 hari kerja dari target pada pilihan Anda; "
         f"{counts(facts['RES-003'])}. Dampak pada pekerjaan Anggota RES-003 (RES-003) sendiri "
         "dibandingkan pilihan Anda: task miliknya mundur total 4 hari kerja, minggu berbeban "
         "berlebihnya bertambah 1, dan RLI mingguan tertingginya naik 1."
@@ -72,7 +74,7 @@ def test_absence_reasons():
         "Anggota RES-004 (RES-004) memegang ROLE-BE sebagai peran sekunder; kapasitas kosongnya"
     )
     assert text[None].startswith(
-        "Ini skenario pilihan Anda, tanpa pengalihan task. Dibandingkan baseline, peluncuran "
+        "Ini skenario pilihan Anda, tanpa resolusi. Dibandingkan baseline, peluncuran "
         "terlambat 4 hari kerja dari target, dibandingkan 1 hari kerja sebelum target pada "
         "baseline; "
     )
@@ -120,12 +122,15 @@ def test_fixer_reasons():
     text = reasons(parameter.BASELINE, Situation.CRITICAL_BUG, parameter.CRITICAL_BUG)
 
     # Perbaikan bug tercatat sebagai beban non-proyek, jadi RLI mingguan RES-005 naik sebesar
-    # bobotnya; jadwal tidak berubah karena RES-005 tidak memegang task.
+    # bobotnya; jadwal tidak berubah karena RES-005 tidak memegang task. TSK-0001 berhenti
+    # sampai perbaikan selesai lalu dikerjakan RES-002; pada pilihan pengguna RES-002 juga yang
+    # memperbaiki, jadi bebannya berlebih minggu itu dan tiga KPI beban membaik di sini.
     assert text["RES-005"] == (
         "Anggota RES-005 (RES-005) sesuai peran ROLE-BE; kapasitas kosongnya 3 dari 3 hari kerja "
         "selama periode perbaikan (2026-01-05 s.d. 2026-01-07). Bila Anggota RES-005 (RES-005) "
-        "yang memperbaiki bug, jadwal peluncuran sama dengan pilihan Anda; KPI lain tidak "
-        "berubah. Dampak pada pekerjaan Anggota RES-005 (RES-005) sendiri dibandingkan baseline: "
+        "yang memperbaiki bug, jadwal peluncuran sama dengan pilihan Anda; secara keseluruhan "
+        "3 KPI membaik dan 0 KPI memburuk. Dampak pada pekerjaan Anggota RES-005 (RES-005) "
+        "sendiri dibandingkan baseline: "
         "RLI mingguan tertingginya naik 0.3."
     )
     assert text["RES-006"].startswith("Anggota RES-006 (RES-006) tidak memegang peran ROLE-BE;")
@@ -203,7 +208,7 @@ def test_reassignment_templates(situation, params, value, action):
     assert action in text[value]
     assert text[value].startswith(f"Anggota {value} ({value}) ")
     assert f"Anggota {value} ({value}) sendiri" in text[value]
-    assert text[None].startswith("Ini skenario pilihan Anda, tanpa pengalihan task. ")
+    assert text[None].startswith("Ini skenario pilihan Anda, tanpa resolusi. ")
 
 
 # --- kandidat gagal ----------------------------------------------------------------------------

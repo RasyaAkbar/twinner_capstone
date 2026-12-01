@@ -110,6 +110,18 @@ class Transfer:
     resource_id: str
 
 
+@dataclass(frozen=True)
+class Assist:
+    """Mulai `on`, `resource_id` membantu task ini sampai selesai (penolong, resolusi/DSS).
+
+    Penolong mengerjakan task-nya sendiri lebih dulu; kapasitas bebas yang tersisa dipakai untuk
+    task ini: mempercepat pekerjaannya, atau mempersingkat sisa blokirnya (Task Blocker).
+    """
+
+    on: date
+    resource_id: str
+
+
 @dataclass
 class SimTask:
     task_id: str
@@ -132,14 +144,19 @@ class SimTask:
     remaining_days: float | None = None
     # Estimasi dari parameter skenario: tidak diundi ulang oleh replikasi Monte Carlo.
     effort_fixed: bool = False
-    # Hari kerja task tertahan setelah siap dikerjakan (Task Blocker).
+    # Hari kerja task tertahan setelah siap dikerjakan (Task Blocker); penolong mempersingkatnya.
     block_days: int = 0
     releases: list[Release] = field(default_factory=list)
     # Pemindahan ke anggota lain dari respons DSS (`sim_actions.ReassignTasks`).
     transfers: list[Transfer] = field(default_factory=list)
+    # Penolong dari resolusi atau respons DSS (`sim_actions.AssistTask`).
+    assists: list[Assist] = field(default_factory=list)
     # Ditambahkan atau dikeluarkan dari scope oleh Change Request.
     added: bool = False
     removed: bool = False
+    # Task tanpa pemilik yang bersaing menurut prioritas dengan antrean sendiri setiap anggota
+    # berperan sama (fitur baru Priority Change tingkat task), bukan menunggu di pool.
+    claimable: bool = False
 
     @property
     def closed(self) -> bool:
@@ -239,6 +256,8 @@ class NonProjectItem:
     end: date | None = None
     working_days: float | None = None
     source: str = "baseline"
+    # Task yang berhenti sampai item ini selesai (task terdampak Critical Bug).
+    pauses: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -277,6 +296,8 @@ class SimWorld:
     mentoring: list[Mentoring] = field(default_factory=list)
     # assignment_id D-07 -> task_id, untuk parameter rotasi yang menunjuk penugasan.
     assignment_tasks: dict[str, str] = field(default_factory=dict)
+    # task_id -> anggota penugasan terakhir, termasuk yang sudah dilepas (pemilik task selesai).
+    last_assignees: dict[str, str] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
 
     def load_weight(self, task: SimTask) -> float:
@@ -310,6 +331,13 @@ class SimWorld:
             worked = count_working_days(task.actual_start, self.start_date - ONE_DAY, self.holidays)
             return max(effort - worked, MIN_REMAINING_DAYS)
         return effort
+
+    def original_owner(self, task_id: str) -> str | None:
+        """Pemilik task sekarang, atau anggota yang terakhir mengerjakannya (task selesai)."""
+        task = self.tasks.get(task_id)
+        owner = task.owner if task is not None else None
+        owner = owner or self.last_assignees.get(task_id)
+        return owner if owner in self.resources else None
 
     def earliest(self, task: SimTask) -> date:
         """Hari pertama task belum mulai boleh dikerjakan."""
@@ -435,6 +463,7 @@ def build_world(baseline: BaselineSnapshotData, start_date: date | None = None) 
         absences=absences,
         items=items,
         assignment_tasks={a.assignment_id: a.task_id for a in baseline.assignments},
+        last_assignees=_last_assignees(baseline),
     )
     _release_rotated_out(world)
     blocked = sorted(
@@ -472,6 +501,15 @@ def _assign_owners(
         if assignment.released_date is not None:
             released_from = assignment.released_date + ONE_DAY
             task.releases.append(Release(released_from, assignment.resource_id))
+
+
+def _last_assignees(baseline: BaselineSnapshotData) -> dict[str, str]:
+    latest: dict[str, tuple] = {}
+    for a in baseline.assignments:
+        key = (a.assigned_date, a.is_takeover, a.assignment_id)
+        if a.task_id not in latest or key > latest[a.task_id][0]:
+            latest[a.task_id] = (key, a.resource_id)
+    return {task_id: resource_id for task_id, (_, resource_id) in latest.items()}
 
 
 def _release_rotated_out(world: SimWorld) -> None:

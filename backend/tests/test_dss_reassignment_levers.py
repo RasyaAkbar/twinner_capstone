@@ -14,6 +14,8 @@ Baseline uji (mulai Senin 2026-01-05, PRJ-001 dan PRJ-002 development):
     TSK-0004 BE yang baru dimulai 2026-03-02, TSK-0006 done, TSK-0007 FE.
 """
 
+from datetime import date
+
 import pytest
 
 from app.modules.dss.sweep_candidates import build_candidates
@@ -27,7 +29,7 @@ from app.modules.dss.sweep_levers import (
 )
 from app.modules.simulasi.scenario_models import Situation
 from app.modules.simulasi.scenario_params import BaselineIndex, validate_parameters
-from app.modules.simulasi.sim_actions import apply_actions
+from app.modules.simulasi.sim_actions import AssistTask, ReassignTasks, apply_actions
 from app.modules.simulasi.sim_rules import apply_scenario
 from app.modules.simulasi.sim_world import build_world
 from tests.sim_fixtures import START, absence, assignment, d, project, resource, snapshot, task
@@ -78,7 +80,7 @@ ROTATION = {
 }
 OVERRUN = {"task_id": "TSK-0001", "original_days": 3, "revised_days": 5, "remaining_days": 5}
 BLOCKER = {"task_id": "TSK-0007", "blocking_days": 3, "independent_task_ids": ["TSK-0003"]}
-PERIOD = {"start": "2026-01-12", "end": "2026-01-23"}
+PERIOD_START = "2026-01-12"
 CHANGE_REQUEST = {
     "project_id": "PRJ-001",
     "added_tasks": [
@@ -86,7 +88,7 @@ CHANGE_REQUEST = {
         {"task_name": "Layar baru", "required_role_id": "ROLE-FE", "estimated_days": 1},
         {"task_name": "Validasi", "required_role_id": "ROLE-BE", "estimated_days": 1},
     ],
-    "affected_period": PERIOD,
+    "affected_start": PERIOD_START,
     "target_date": "2026-01-30",
 }
 
@@ -141,7 +143,7 @@ def test_absence_replacements_per_role_group():
         "planned_leave 2026-01-12 s.d. 2026-01-16"
     )
     assert summary(result) == [
-        (None, "Tanpa pengalihan", (), None, None),
+        (None, "Tanpa resolusi", (), None, None),
         ("RES-002", label("RES-002", "ROLE-BE"), BE_TASKS, d(12), None),
         ("RES-003", label("RES-003", "ROLE-BE"), BE_TASKS, d(12), None),
         ("RES-003", label("RES-003", "ROLE-FE"), ("TSK-0003",), d(12), None),
@@ -151,6 +153,9 @@ def test_absence_replacements_per_role_group():
     ]
     assert result.no_lever is None
     assert all(c.parameters == result.current.parameters for c in result.candidates)
+    # Pengganti hanya selama cuti: task kembali ke RES-001 sesudah periode berakhir (01-16).
+    returns = {c.actions[0].return_on for c in result.candidates if c.actions}
+    assert returns == {date(2026, 1, 17)}
 
 
 def test_absence_with_affected_tasks_moves_only_those():
@@ -158,7 +163,7 @@ def test_absence_with_affected_tasks_moves_only_those():
 
     # Satu kelompok peran: label tanpa nama peran. RES-007 dikecualikan (cuti pekan itu).
     assert [(c.value, c.label) for c in result.eligible] == [
-        (None, "Tanpa pengalihan"),
+        (None, "Tanpa resolusi"),
         ("RES-002", label("RES-002")),
         ("RES-003", label("RES-003")),
     ]
@@ -175,7 +180,7 @@ def test_rotation_replacements_for_released_tasks():
     # Tanpa syarat kehadiran, RES-007 tetap calon walau cuti pekan itu.
     be = ("TSK-0001", "TSK-0002", "TSK-0004")
     assert summary(result) == [
-        (None, "Tanpa pengalihan", (), None, None),
+        (None, "Tanpa resolusi", (), None, None),
         ("RES-002", label("RES-002", "ROLE-BE"), be, d(12), None),
         ("RES-007", label("RES-007", "ROLE-BE"), be, d(12), None),
         ("RES-003", label("RES-003", "ROLE-BE"), be, d(12), None),
@@ -199,12 +204,14 @@ def test_withdrawal_replacements_cover_every_project():
 def test_overrun_replacements_for_the_remaining_work():
     result = sweep(Situation.TASK_OVERRUN, OVERRUN)
 
-    assert summary(result) == [
-        (None, "Tanpa pengalihan", (), None, None),
-        ("RES-002", label("RES-002"), ("TSK-0001",), START, None),
-        ("RES-007", label("RES-007"), ("TSK-0001",), START, None),
-        ("RES-003", label("RES-003"), ("TSK-0001",), START, None),
-    ]
+    # Pengganti lalu penolong per anggota BE; RES-001 adalah pemilik task.
+    rows = []
+    for rid in ("RES-002", "RES-007", "RES-003"):
+        rows.append((rid, f"Pengganti: {label(rid)}", ("TSK-0001",), START, None))
+        rows.append((rid, f"Penolong: {label(rid)}", ("TSK-0001",), START, None))
+    assert summary(result) == [(None, "Tanpa resolusi", (), None, None), *rows]
+    kinds = [type(c.actions[0]) for c in result.candidates[1:]]
+    assert kinds == [ReassignTasks, AssistTask] * 3
 
 
 # --- Task Blocker ------------------------------------------------------------------------------
@@ -214,21 +221,27 @@ def test_blocker_takers_for_independent_tasks():
     result = sweep(Situation.TASK_BLOCKER, BLOCKER)
 
     # Di skenario pengguna RES-006 (pemilik task terblokir) mengambil TSK-0003; DSS mencoba
-    # anggota FE lain, termasuk RES-001 lewat peran sekundernya.
+    # anggota FE lain, termasuk RES-001 lewat peran sekundernya. Lalu pengganti dan penolong
+    # untuk task terblokir TSK-0007 dari anggota FE yang sama.
+    takers = ("RES-003", "RES-004", "RES-001")
+    blocked = []
+    for rid in takers:
+        blocked.append((rid, f"Pengganti task terblokir: {label(rid)}", ("TSK-0007",), START, None))
+        blocked.append((rid, f"Penolong task terblokir: {label(rid)}", ("TSK-0007",), START, None))
     assert summary(result) == [
-        (None, "Tanpa pengalihan", (), None, None),
-        ("RES-003", label("RES-003"), ("TSK-0003",), START, None),
-        ("RES-004", label("RES-004"), ("TSK-0003",), START, None),
-        ("RES-001", label("RES-001"), ("TSK-0003",), START, None),
+        (None, "Tanpa resolusi", (), None, None),
+        *((rid, f"Task independen: {label(rid)}", ("TSK-0003",), START, None) for rid in takers),
+        *blocked,
     ]
 
 
 @pytest.mark.parametrize("independent", [[], ["TSK-0002"]])
-def test_blocker_without_unstarted_independent_tasks_has_no_lever(independent):
+def test_blocker_without_unstarted_independent_tasks_still_helps_the_blocked_task(independent):
     result = sweep(Situation.TASK_BLOCKER, {**BLOCKER, "independent_task_ids": independent})
 
-    assert [c.is_current for c in result.candidates] == [True]
-    assert result.no_lever == "Tidak ada task independen yang belum mulai untuk dialihkan"
+    assert result.no_lever is None
+    moved = {c.actions[0].task_ids for c in result.candidates if c.actions}
+    assert moved == {("TSK-0007",)}
 
 
 # --- Mid-sprint Change Request -----------------------------------------------------------------
@@ -240,7 +253,7 @@ def test_change_request_owners_per_role_group():
     # CR-001 dan CR-003 (BE), CR-002 (FE); satu kandidat per anggota per kelompok.
     be, fe = ("CR-001", "CR-003"), ("CR-002",)
     assert summary(result) == [
-        (None, "Tanpa pengalihan", (), None, None),
+        (None, "Tanpa resolusi", (), None, None),
         ("RES-001", label("RES-001", "ROLE-BE"), be, d(12), None),
         ("RES-002", label("RES-002", "ROLE-BE"), be, d(12), None),
         ("RES-007", label("RES-007", "ROLE-BE"), be, d(12), None),
@@ -256,7 +269,7 @@ def test_change_request_without_added_tasks_has_no_lever():
     params = {
         "project_id": "PRJ-001",
         "removed_task_ids": ["TSK-0004"],
-        "affected_period": PERIOD,
+        "affected_start": PERIOD_START,
         "target_date": "2026-01-30",
     }
 
@@ -290,4 +303,48 @@ def test_every_candidate_action_is_accepted_by_the_engine(situation, params):
         applied = apply_scenario(world, situation, typed)
         apply_actions(applied, candidate.actions)
         for task_id in candidate.actions[0].task_ids:
-            assert applied.world.tasks[task_id].transfers, (candidate.label, task_id)
+            moved = applied.world.tasks[task_id]
+            assert moved.transfers or moved.assists, (candidate.label, task_id)
+
+
+# --- resolusi pilihan pengguna -----------------------------------------------------------------
+
+
+def test_users_resolution_is_the_reference_and_no_resolution_is_a_candidate():
+    params = {**OVERRUN, "resolution": {"mode": "helper", "resource_id": "RES-007"}}
+
+    result = sweep(Situation.TASK_OVERRUN, params)
+
+    current = result.current
+    assert (current.value, current.label) == ("RES-007", f"Penolong: {label('RES-007')}")
+    assert current.actions == (AssistTask(("TSK-0001",), "RES-007", START),)
+    # Resolusi menjadi respons, jadi parameternya sama dengan kandidat lain.
+    assert current.parameters["resolution"] is None
+    rows = summary(result)
+    assert rows[1] == (None, "Tanpa resolusi", (), None, None)
+    # Opsi DSS yang sama dengan pilihan pengguna tidak diulang.
+    assert ("RES-007", f"Penolong: {label('RES-007')}", ("TSK-0001",), START, None) not in rows[1:]
+    assert ("RES-007", f"Pengganti: {label('RES-007')}", ("TSK-0001",), START, None) in rows
+
+
+def test_users_blocker_resolution_with_two_parts():
+    params = {
+        **BLOCKER,
+        "resolution": {
+            "independent_task_owner_id": "RES-004",
+            "blocked_task_mode": "replacement",
+            "blocked_task_resource_id": "RES-003",
+        },
+    }
+
+    result = sweep(Situation.TASK_BLOCKER, params)
+
+    current = result.current
+    assert current.value == "RES-004, RES-003"
+    assert current.label == (
+        f"Task independen: {label('RES-004')}; Pengganti task terblokir: {label('RES-003')}"
+    )
+    assert current.actions == (
+        ReassignTasks(("TSK-0003",), "RES-004", START),
+        ReassignTasks(("TSK-0007",), "RES-003", START),
+    )

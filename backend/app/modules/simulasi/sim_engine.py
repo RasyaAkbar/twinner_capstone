@@ -1,8 +1,8 @@
 """Mesin simulasi what-if: baseline dan satu skenario, berdampingan (Gambar 4.1, UC-03).
 
 1. Muat baseline snapshot sebagai dunia simulasi (`sim_world`).
-2. Terapkan aturan situasi pada salinannya (`sim_rules`, SCRUM-24), lalu respons kandidat DSS
-   bila ada (`sim_actions`, SCRUM-63).
+2. Terapkan aturan situasi pada salinannya (`sim_rules`, SCRUM-24), lalu resolusi pilihan
+   pengguna (`sim_resolution`) dan respons kandidat DSS bila ada (`sim_actions`, SCRUM-63).
 3. Hitung kalender kapasitas keduanya (`sim_calendar`, SCRUM-25).
 4-5. Jadwalkan keduanya hari demi hari (`sim_scheduler`, SCRUM-26).
 6. Hitung KPI keduanya dengan KPI Calculator modul Evaluasi (`evaluasi.kpi_calculator`,
@@ -36,6 +36,7 @@ from app.modules.simulasi.sim_replication import (
     ReplicationSummary,
     run_replications,
 )
+from app.modules.simulasi.sim_resolution import apply_resolution
 from app.modules.simulasi.sim_rules import Targets, apply_scenario
 from app.modules.simulasi.sim_scheduler import MemberDay, ScheduleResult, simulate
 from app.modules.simulasi.sim_world import SimWorld, build_world
@@ -132,6 +133,7 @@ def simulate_scenario(
 ) -> ScenarioRun:
     """Langkah 2 sampai 5 untuk skenario pada salinan dunia baseline; baseline tidak berubah."""
     applied = apply_scenario(base.world, situation, params)
+    apply_resolution(applied, situation, params)
     apply_actions(applied, actions)
     calendar = CapacityCalendar(applied.world)
     return ScenarioRun(
