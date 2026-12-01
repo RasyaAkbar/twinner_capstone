@@ -13,6 +13,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.modules.simulasi.snapshot_db_source import read_final_sources
 from app.modules.simulasi.snapshot_import import MAX_REPORTED_ERRORS, parse_snapshot_files
 from app.modules.simulasi.snapshot_models import (
     SNAPSHOT_TABLES,
@@ -21,6 +22,7 @@ from app.modules.simulasi.snapshot_models import (
 )
 from app.modules.simulasi.snapshot_schemas import (
     BaselineSnapshotData,
+    SnapshotFromDatabaseRequest,
     SnapshotImportRequest,
     SnapshotImportResult,
     SnapshotSummary,
@@ -48,16 +50,43 @@ def import_snapshot(
     db: Session, request: SnapshotImportRequest, imported_by: str | None
 ) -> SnapshotImportResult:
     """Periksa sebelas berkas, lalu simpan sebagai snapshot baru atau tidak sama sekali."""
-    parsed = parse_snapshot_files(request.files)
+    return _import_files(
+        db, request.files, request.data_source, request.label, request.dry_run, imported_by
+    )
+
+
+def import_snapshot_from_database(
+    db: Session, request: SnapshotFromDatabaseRequest, imported_by: str | None
+) -> SnapshotImportResult:
+    """Bekukan isi D-01 s.d. D-11 di basis data bersama sebagai snapshot baru.
+
+    Pemeriksaannya sama dengan impor CSV; kesalahan menyebut tabel (`projects.csv`) dan urutan
+    baris menurut primary key (baris 1 = judul kolom).
+    """
+    files = read_final_sources(db)
+    return _import_files(
+        db, files, request.data_source, request.label, request.dry_run, imported_by
+    )
+
+
+def _import_files(
+    db: Session,
+    files: dict[str, str],
+    data_source: str,
+    label: str | None,
+    dry_run: bool,
+    imported_by: str | None,
+) -> SnapshotImportResult:
+    parsed = parse_snapshot_files(files)
     result = SnapshotImportResult(
-        dry_run=request.dry_run,
+        dry_run=dry_run,
         applied=False,
         row_counts=parsed.row_counts,
         error_count=len(parsed.errors),
         errors=parsed.errors[:MAX_REPORTED_ERRORS],
         snapshot=None,
     )
-    if parsed.errors or request.dry_run:
+    if parsed.errors or dry_run:
         return result
 
     data = {
@@ -65,8 +94,8 @@ def import_snapshot(
         for table in SNAPSHOT_TABLES
     }
     snapshot = BaselineSnapshot(
-        data_source=request.data_source,
-        label=request.label or None,
+        data_source=data_source,
+        label=label or None,
         imported_by=imported_by,
         row_counts={table: len(rows) for table, rows in data.items()},
         checksum=checksum(data),

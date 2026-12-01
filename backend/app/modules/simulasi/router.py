@@ -14,6 +14,7 @@ from app.modules.simulasi.scenario_router import router as scenario_router
 from app.modules.simulasi.simulation_router import router as simulation_router
 from app.modules.simulasi.snapshot_schemas import (
     BaselineSnapshotData,
+    SnapshotFromDatabaseRequest,
     SnapshotImportRequest,
     SnapshotImportResult,
     SnapshotSummary,
@@ -52,6 +53,28 @@ def import_baseline_snapshot(
     Setelah impor yang disimpan, review DSS kondisi saat ini dimulai di latar belakang
     (`dss_review_id`); hasilnya di `GET /baseline-dss`."""
     result = service.import_snapshot(db, payload, imported_by=user.username)
+    if result.applied and result.snapshot is not None:
+        result.dss_review_id = dss_baseline.start_after_import(
+            db, scheduler, result.snapshot.snapshot_id, user.username
+        )
+    return result
+
+
+@router.post(
+    "/baseline-snapshots/import-from-db",
+    response_model=SnapshotImportResult,
+    summary="Bekukan final sources D-01 s.d. D-11 di basis data bersama sebagai baseline "
+    "snapshot baru (periksa dulu dengan dry_run)",
+)
+def import_baseline_snapshot_from_database(
+    db: Db,
+    user: Importer,
+    payload: SnapshotFromDatabaseRequest,
+    scheduler: Annotated[ReviewScheduler, Depends(get_review_scheduler)],
+) -> SnapshotImportResult:
+    """Sama dengan impor CSV, tetapi isinya dibaca langsung dari tabel J&C di schema `public`.
+    Pemeriksaan, snapshot baru, dan review DSS setelahnya sama persis."""
+    result = service.import_snapshot_from_database(db, payload, imported_by=user.username)
     if result.applied and result.snapshot is not None:
         result.dss_review_id = dss_baseline.start_after_import(
             db, scheduler, result.snapshot.snapshot_id, user.username

@@ -289,6 +289,20 @@ class SnapshotImportRequest(BaseModel):
     )
 
 
+class SnapshotFromDatabaseRequest(BaseModel):
+    """Bekukan isi D-01 s.d. D-11 di basis data bersama (schema public) sebagai snapshot."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    data_source: DataSource = Field(description="Asal data baseline: synthetic atau puti")
+    label: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = Field(
+        default=None, description="Catatan bebas, misalnya 'basis data staging per 2026-12-01'"
+    )
+    dry_run: bool = Field(
+        default=True, strict=True, description="true hanya memeriksa, tanpa menyimpan"
+    )
+
+
 class SnapshotImportError(BaseModel):
     file: str | None = Field(description="Nama tabel/berkas, kosong untuk kesalahan permintaan")
     row: int | None = Field(description="Nomor baris di berkas; baris judul kolom adalah baris 1")

@@ -23,6 +23,7 @@ IMPORT = f"{PREFIX}/baseline-snapshots/import"
 # Peta izin endpoint simulasi; endpoint baru wajib ditambahkan di sini.
 EXPECTED = {
     ("POST", "/baseline-snapshots/import"): Perm.IMPORT_RUN,
+    ("POST", "/baseline-snapshots/import-from-db"): Perm.IMPORT_RUN,
     ("GET", "/baseline-snapshots"): Perm.BASELINE_READ,
     ("GET", "/baseline-snapshots/current"): Perm.BASELINE_READ,
     ("GET", "/baseline-snapshots/{snapshot_id}"): Perm.BASELINE_READ,

@@ -59,6 +59,16 @@ Dari folder `backend/`, dengan `DATABASE_URL` menunjuk basis data yang sudah `al
 .\.venv\Scripts\python.exe -m app.modules.simulasi.snapshot_cli synthetic-output/final_sources --source synthetic --label "sintetis seed 42 per 2026-11-06"
 ```
 
+### Langsung dari basis data
+
+Bila D-01 s.d. D-11 sudah terisi di schema `public` (misalnya lewat `python -m synthetic.load`, docs/SYNTHETIC_DATA.md, atau ETL J&C), snapshot dapat dibekukan langsung dari tabel tersebut tanpa CSV:
+
+```powershell
+.\.venv\Scripts\python.exe -m app.modules.simulasi.snapshot_cli --from-db --source synthetic --label "basis data per 2026-12-01"
+```
+
+Lewat API: `POST /api/v1/simulasi/baseline-snapshots/import-from-db` dengan `{"data_source": "synthetic", "label": "...", "dry_run": false}`, izin `import:run`. Pemeriksaan, respons, dan review DSS setelahnya sama dengan impor CSV. Kesalahan menyebut nama tabel sebagai `<tabel>.csv`, dan nomor baris mengikuti urutan primary key. Isi yang sama menghasilkan checksum yang sama, baik dari CSV maupun dari basis data. Simulasi tetap membaca snapshot beku, bukan tabel `public` yang terus berubah.
+
 Tambahkan `--dry-run` untuk hanya memeriksa. Kode keluar `0` berarti berhasil, `1` berarti ada kesalahan data (dicetak per baris ke stderr dan tidak ada yang disimpan), dan `2` berarti folder atau berkas tidak terbaca.
 
 ### Yang diperiksa

@@ -1,9 +1,12 @@
-"""Impor baseline snapshot dari folder berisi 11 CSV final sources (SCRUM-15).
+"""Impor baseline snapshot dari folder 11 CSV final sources atau dari basis data (SCRUM-15).
 
 Contoh dari folder backend, dengan data sintetis (docs/SYNTHETIC_DATA.md):
     python -m synthetic --out synthetic-output --seed 42 --as-of 2026-11-06
     python -m app.modules.simulasi.snapshot_cli synthetic-output/final_sources \\
         --source synthetic --label "sintetis seed 42 per 2026-11-06"
+
+Atau langsung dari tabel D-01 s.d. D-11 di basis data (misalnya setelah `python -m synthetic.load`):
+    python -m app.modules.simulasi.snapshot_cli --from-db --source synthetic
 
 Aturan pemeriksaan sama dengan POST /api/v1/simulasi/baseline-snapshots/import.
 Kode keluar: 0 berhasil, 1 ada kesalahan data (tidak ada yang disimpan), 2 folder tidak terbaca.
@@ -15,7 +18,10 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from app.modules.simulasi.snapshot_schemas import SnapshotImportRequest
+from app.modules.simulasi.snapshot_schemas import (
+    SnapshotFromDatabaseRequest,
+    SnapshotImportRequest,
+)
 
 
 def read_folder(folder: Path) -> dict[str, str]:
@@ -28,29 +34,46 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m app.modules.simulasi.snapshot_cli", description=__doc__
     )
-    parser.add_argument("folder", type=Path, help="folder berisi projects.csv ... holidays.csv")
+    parser.add_argument(
+        "folder", type=Path, nargs="?", help="folder berisi projects.csv ... holidays.csv"
+    )
+    parser.add_argument(
+        "--from-db",
+        action="store_true",
+        help="baca D-01 s.d. D-11 dari basis data (DATABASE_URL), bukan dari folder CSV",
+    )
     parser.add_argument("--source", choices=("synthetic", "puti"), required=True)
     parser.add_argument("--label", default=None)
     parser.add_argument("--dry-run", action="store_true", help="hanya memeriksa, tanpa menyimpan")
     args = parser.parse_args(argv)
-
-    if not args.folder.is_dir():
-        print(f"folder {args.folder} tidak ada", file=sys.stderr)
-        return 2
-    try:
-        files = read_folder(args.folder)
-        request = SnapshotImportRequest(
-            data_source=args.source, label=args.label, files=files, dry_run=args.dry_run
-        )
-    except (OSError, UnicodeDecodeError, ValidationError) as exc:
-        print(f"berkas tidak terbaca: {exc}", file=sys.stderr)
-        return 2
+    if args.from_db == (args.folder is not None):
+        parser.error("isi salah satu: folder CSV atau --from-db")
 
     from app.db.session import SessionLocal
-    from app.modules.simulasi.snapshot_service import import_snapshot
+    from app.modules.simulasi import snapshot_service
 
-    with SessionLocal() as db:
-        result = import_snapshot(db, request, imported_by="cli")
+    if args.from_db:
+        db_request = SnapshotFromDatabaseRequest(
+            data_source=args.source, label=args.label, dry_run=args.dry_run
+        )
+        with SessionLocal() as db:
+            result = snapshot_service.import_snapshot_from_database(
+                db, db_request, imported_by="cli"
+            )
+    else:
+        if not args.folder.is_dir():
+            print(f"folder {args.folder} tidak ada", file=sys.stderr)
+            return 2
+        try:
+            files = read_folder(args.folder)
+            request = SnapshotImportRequest(
+                data_source=args.source, label=args.label, files=files, dry_run=args.dry_run
+            )
+        except (OSError, UnicodeDecodeError, ValidationError) as exc:
+            print(f"berkas tidak terbaca: {exc}", file=sys.stderr)
+            return 2
+        with SessionLocal() as db:
+            result = snapshot_service.import_snapshot(db, request, imported_by="cli")
 
     for error in result.errors:
         place = ":".join(str(part) for part in (error.file, error.row) if part is not None)
